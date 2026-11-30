@@ -330,7 +330,7 @@ sealed class Bridge : ApplicationContext {
             string config = Path.Combine(diagWheelRoot, "data", "tables", "lua", "zz_fotg_wheel_config-sct.lua");
             string settings = DiagReport.CollectSettings(dir, root, Path.Combine(preferences, "data"), table, config);
             string environment = "Flight Control " + BuildInfo.Version + " (" + (diagMyMod ? "Fate of the Galaxy 2 / MyMod" : "classic") + ")\r\n"
-                + "Game: " + (diagMyMod ? "2.0.2" : (GameVersion(root) ?? "?")) + ", engine " + diagEngine + "\r\nWindows: " + WindowsName() + "\r\n"
+                + "Game: " + (diagMyMod ? (FotG2.Newest(root) ?? "?") : (GameVersion(root) ?? "?")) + ", engine " + diagEngine + "\r\nWindows: " + WindowsName() + "\r\n"
                 + "Recorded: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm");
             string zip = DiagReport.Package(dir, DiagReport.Build(dir, settings, environment));
             if (diagLimitMs > 0) { File.WriteAllText(Path.Combine(dir, "..", "last-report.txt"), zip); return; }   // test runs: no windows
