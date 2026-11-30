@@ -411,7 +411,7 @@ static class DiagReport {
         };
         string players = Path.Combine(prefsData, "players");
         copy("HOTAS profile", Path.Combine(players, "fotg-hotas-profile.hotas"), "hotas-profile.json");
-        copy("HOTAS map", Path.Combine(players, "fotg-hotas-virtual.map"), "hotas-virtual.map");
+        copy("HOTAS map", Path.Combine(players, HotasMapFile.FileName), "hotas-virtual.map");
         copy("HOTAS state", Path.Combine(players, "fotg-hotas-state.hotas"), "hotas-state.json");
         copy("Flight Control config", wheelConfig, "wheel-config.lua");
         try {

@@ -10,7 +10,7 @@ $selfTest = Start-Process -FilePath (Join-Path $workspace 'console\ControllerSet
 if ($selfTest.ExitCode -ne 0) { throw "Console self-test failed with exit code $($selfTest.ExitCode)" }
 
 # Release version: change it here for each public release.
-$version = '1.2.4'
+$version = '1.3.0'
 $buildInfo = [IO.File]::ReadAllText((Join-Path $workspace 'setup\BuildInfo.cs'))
 if ($buildInfo -notmatch ('Version = "' + [regex]::Escape($version) + '"')) { throw "setup\BuildInfo.cs does not say version $version." }
 $name = 'FotG-Flight-Control-' + $version
@@ -37,6 +37,7 @@ New-Item -ItemType Directory -Path (Join-Path $targetMod 'source') -Force | Out-
 Copy-Item -LiteralPath (Join-Path $workspace 'bridge\WheelBridge.cs') -Destination (Join-Path $targetMod 'source\WheelBridge.cs')
 Copy-Item -LiteralPath (Join-Path $workspace 'bridge\Build.ps1') -Destination (Join-Path $targetMod 'source\BuildBridge.ps1')
 Copy-Item -LiteralPath (Join-Path $workspace 'setup\GameInstall.cs') -Destination (Join-Path $targetMod 'source\GameInstall.cs')
+Copy-Item -LiteralPath (Join-Path $workspace 'setup\HotasInput.cs') -Destination (Join-Path $targetMod 'source\HotasInput.cs')
 
 $setup = Join-Path $workspace 'console'
 $targetSetup = Join-Path $targetMod 'ControllerSetup'
@@ -65,7 +66,7 @@ Copy-Item -LiteralPath (Join-Path $workspace 'setup\Launcher.cs') -Destination (
 Copy-Item -LiteralPath (Join-Path $workspace 'hangar\HangarBay.cs') -Destination (Join-Path $stage 'source\HangarBay.cs')
 Copy-Item -LiteralPath (Join-Path $workspace 'hangar\HangarAssembly.cs') -Destination (Join-Path $stage 'source\HangarAssembly.cs')
 Copy-Item -LiteralPath (Join-Path $workspace 'hangar\Build.ps1') -Destination (Join-Path $stage 'source\BuildHangar.ps1')
-foreach ($shared in @('BuildInfo.cs', 'Updater.cs', 'GameInstall.cs', 'Installer.cs', 'AssemblyInfo.cs')) {
+foreach ($shared in @('BuildInfo.cs', 'Updater.cs', 'GameInstall.cs', 'Installer.cs', 'AssemblyInfo.cs', 'HotasInput.cs')) {
     Copy-Item -LiteralPath (Join-Path $workspace "setup\$shared") -Destination (Join-Path $stage "source\$shared")
 }
 Copy-Item -LiteralPath (Join-Path $workspace 'setup\Build.ps1') -Destination (Join-Path $stage 'source\BuildSetup.ps1')
@@ -92,7 +93,9 @@ Compress-Archive -LiteralPath $stage -DestinationPath $archive -CompressionLevel
 $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
 Write-Host "Package: $archive"
 Write-Host "SHA256: $hash"
-# update.json for the product site. Publish it only after the ZIP is live at the URL below.
+
+# update.json for the product site. Publish it only after the ZIP is live at the URL below. The earlier HOTAS download
+# reads hotas/update.json; publish the same file there so those players move to this build.
 # verifiedGameVersions lists, per Flight Control version, game versions checked after release.
 $manifest = [ordered]@{
     schema = 1

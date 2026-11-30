@@ -17,6 +17,8 @@ sealed class InstallOptions {
     public bool OverrideVersionCheck, SkipPilotReservation;
     // Repair run from inside Hangar Bay: it is open, so it is neither a blocker nor replaced.
     public bool KeepHangarBay;
+    // Experimental HOTAS support on (true), off (false), or as it was (null). FotG 2 only.
+    public bool? Hotas;
 }
 
 sealed class InstallException : Exception { public InstallException(string m) : base(m) { } }
@@ -35,7 +37,7 @@ static class Installer {
         string root = Path.GetFullPath(o.GameRoot).TrimEnd('\\');
         // FotG 2 with no classic release: make sure its MyMod exists (a vanilla Knossos cannot create one).
         if (!SupportedVersions.Any(v => File.Exists(Path.Combine(Release(root, v), "mod.json")))) MyModTemplate.Ensure(root, log);
-        if (GameInstall.HasMyMod(root)) { InstallMyMod(o, root, log); return; }
+        if (GameInstall.HasMyMod(root)) { InstallMyMod(o, root, log, warn); return; }
         string supportedText = String.Join(", ", SupportedVersions.Reverse());
         bool versionOverridden = false;
         string gameVersion = o.GameVersion;
@@ -227,7 +229,7 @@ static class Installer {
             : "Native pilot A, B, X, Y, LB, RB, Start, L3, R3 and D-pad bindings were reserved with backups where needed.");
     }
 
-    static void InstallMyMod(InstallOptions o, string root, Action<string> log) {
+    static void InstallMyMod(InstallOptions o, string root, Action<string> log, Action<string> warn) {
         if (Running("fs2_open") || Running("WheelBridge") || (!o.KeepHangarBay && Running("Hangar Bay")))
             throw new InstallException("Close the game, WheelBridge, and Hangar Bay before installing.");
         string prefs = GameLayout.Prefs(root);
@@ -316,6 +318,14 @@ static class Installer {
             }
             throw;
         }
+        string hotasData = Path.Combine(GameLayout.Prefs(root), "data");
+        bool hotas = o.Hotas ?? HotasOption.Enabled(hotasData);
+        if (!hotas && HotasOption.Applied(hotasData)) {
+            hotas = true;
+            warn("HOTAS is still applied to your pilot, so it stays on. To turn it off, open Hangar Bay > Console > HOTAS, press Gamepad mode, then run Setup again.");
+        }
+        HotasOption.Save(hotasData, hotas);
+        if (hotas) log("Experimental HOTAS support is on: set Controls to Advanced in the Console to see the HOTAS tab.");
         log("Installed Flight Control into MyMod. Open Hangar Bay.exe in " + root + ".");
     }
 

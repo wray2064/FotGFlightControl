@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0
+
+One download again: the experimental HOTAS support is now part of Flight Control.
+
+- **HOTAS (experimental, FotG 2 only).** Off unless you turn it on: tick **HOTAS (experimental)** in Setup and choose Install / Repair, then set Controls to Advanced in the Console to see the HOTAS tab. It maps joysticks, throttles and pedals to game controls and the command wheels, with per-axis settings and shareable profiles. With it off, Flight Control behaves as a gamepad add-on.
+- **Coming from the HOTAS download?** Update to this one. HOTAS stays on if you already have a HOTAS profile.
+- **Console.** The mode button is now a **Controls: Simple | Advanced** switch.
+- **Help.** The built-in help describes the current Console pages.
+
 ## 1.2.4
 
 Hotfix.

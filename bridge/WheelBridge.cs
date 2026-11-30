@@ -284,6 +284,35 @@ sealed class Bridge : ApplicationContext {
     double moveRemainderX, moveRemainderY;
     bool leftMouse, shift, tab, escape, enter, backspace, wasFocused, modal;
     string mode = "WAIT", latestStatus = "", latestState = "";
+    // Optional HOTAS layer: sticks, throttles and pedals mapped onto the virtual gamepad.
+    HotasMapFile hotasMap;
+    HotasJoysticks hotas;
+    long nextHotasScan;
+    readonly HotasPadMemory hotasGuard = new HotasPadMemory();
+    HotasFlightState flightState;
+    static XPad ToPad(HotasPadState v) {
+        return new XPad { Buttons = v.Buttons, LeftTrigger = v.LeftTrigger, RightTrigger = v.RightTrigger,
+            LeftX = v.LeftX, LeftY = v.LeftY, RightX = v.RightX, RightY = v.RightY };
+    }
+    static HotasPadState FromPad(XPad p) {
+        return new HotasPadState { Buttons = p.Buttons, LeftTrigger = p.LeftTrigger, RightTrigger = p.RightTrigger,
+            LeftX = p.LeftX, LeftY = p.LeftY, RightX = p.RightX, RightY = p.RightY };
+    }
+    void StartHotas(bool myMod) {
+        if (!HotasOption.Enabled(Path.Combine(preferences, "data"))) return;   // experimental, chosen in Setup
+        hotasMap = HotasMapFile.Load(Path.Combine(preferences, "data", "players", HotasMapFile.FileName));
+        if (hotasMap == null) return;
+        try {
+            EngineInfo engine = GameInstall.FindEngine(root, myMod ? null : GameVersion(root));
+            if (engine == null || !engine.Sdl3) throw new InvalidOperationException("HOTAS input needs the FotG SDL3 engine.");
+            hotas = new HotasJoysticks(Path.GetDirectoryName(engine.Exe));
+        } catch (Exception ex) {
+            // Gamepad play keeps working; leave a note for the Console.
+            hotasMap = null;
+            try { File.AppendAllText(Path.Combine(root, "GamepadMods", "FotG_Gamepad_Wheel", "bridge-error.log"), DateTime.Now + " HOTAS: " + ex.Message + Environment.NewLine); } catch { }
+        }
+    }
+
 
     // ---- diagnostic mode (WheelBridge.exe --diagnose): record, then build one ZIP for the developer ----
     DiagRecorder diag;
@@ -360,6 +389,7 @@ sealed class Bridge : ApplicationContext {
         preferredSlot = ReadPreferredSlot(Path.Combine(preferences, "data", myMod ? "FotG_2_settings.ini" : "GamepadMods_settings.ini"));
         slot = preferredSlot;
         Directory.CreateDirectory(Path.GetDirectoryName(inputPath));
+        StartHotas(myMod);
         if (diagnose) StartDiagnostics(myMod, wheelRoot, diagSeconds);
         tray.Icon = SystemIcons.Application;
         tray.Visible = true;
@@ -566,10 +596,13 @@ sealed class Bridge : ApplicationContext {
         // when Windows delivers adjacent timer ticks slightly under 25 ms.
         ++sequence;
         string line = String.Format(System.Globalization.CultureInfo.InvariantCulture,
-            "{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}|{8}|{9}\n", sequence,
+            "{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}|{8}|{9}|{10}|{11}|{12}|{13}|{14}\n", sequence,
             active ? pad.Buttons : 0, active ? pad.RightX : 0, active ? pad.RightY : 0,
-            active ? pad.LeftX : 0, active ? pad.LeftY : 0, active ? slot : -1,
-            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), tapSequence, tapDirection);
+            active ? pad.LeftX : 0, active ? pad.LeftY : 0, active ? Math.Max(slot, 0) : -1, // HOTAS-only play has no XInput slot; Lua only needs a valid 0-3
+            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), tapSequence, tapDirection,
+            // Shaped flight axes (thousandths) and the mask of valid ones; zero while the game is not in front.
+            active ? flightState.Pitch : 0, active ? flightState.Yaw : 0, active ? flightState.Roll : 0,
+            active ? flightState.Throttle : 0, active ? flightState.Mask : 0);
         Atomic(inputPath, line);
     }
     void Tick(object sender, EventArgs e) {
@@ -588,6 +621,20 @@ sealed class Bridge : ApplicationContext {
                 slot = -1;
                 for (uint i=0; i<4; i++) if (WinInput.XInputGetState(i, out state) == 0) { slot=(int)i; connected=true; break; }
             }
+            bool gamepadConnected = connected;
+            bool hotasUp = false;
+            if (hotas != null) {
+                if (now >= nextHotasScan) { hotas.Attach(hotasMap); nextHotasScan = now + 2000; }
+                hotas.Poll();
+                HotasPadState layer = HotasPad.Compose(hotasMap, hotas, modal, hotasGuard, out hotasUp);
+                if (hotasUp) {
+                    state.Pad = ToPad(HotasPad.Merge(gamepadConnected ? FromPad(state.Pad) : new HotasPadState(), layer));
+                    connected = true;
+                }
+                // Precision flight axes: shaped here, applied by the game script. An axis whose device is unplugged drops out.
+                flightState = HotasPad.ComposeFlight(hotasMap, hotas);
+                if (flightState.Mask != 0) connected = true;
+            } else flightState = new HotasFlightState();
             bool active = focused && connected;
             // A held fire trigger or confirmation button must not become a
             // dialog click, or a flight action when that dialog closes.
@@ -631,8 +678,9 @@ sealed class Bridge : ApplicationContext {
             // The game can have the state file open at the same instant we replace
             // it. Keep the bridge alive and retry on the next timer tick.
             try { Publish(publishedPad, active, now); } catch (IOException) { }
-            if (diag != null) { try { diag.Tick(sequence, focused, active, mode, gameState, false, 0, 0, 0, 0, 0, publishedPad.Buttons, publishedPad.RightX, publishedPad.RightY, publishedPad.LeftX, publishedPad.LeftY); } catch (Exception) { } }
-            string status = !connected ? (preferredSlot >= 0 ? "Wheel: XInput " + preferredSlot + " disconnected" : "Wheel: controller disconnected") : !focused ? "Wheel: waiting for FotG" : "Wheel: " + mode + " / XInput " + slot;
+            if (diag != null) { try { diag.Tick(sequence, focused, active, mode, gameState, hotasUp, active ? flightState.Pitch : 0, active ? flightState.Yaw : 0, active ? flightState.Roll : 0,
+                active ? flightState.Throttle : 0, active ? flightState.Mask : 0, publishedPad.Buttons, publishedPad.RightX, publishedPad.RightY, publishedPad.LeftX, publishedPad.LeftY); } catch (Exception) { } }
+            string status = !connected ? (preferredSlot >= 0 ? "Wheel: XInput " + preferredSlot + " disconnected" : "Wheel: controller disconnected") : !focused ? "Wheel: waiting for FotG" : "Wheel: " + mode + " / " + (gamepadConnected ? "XInput " + slot : "") + (hotasUp ? (gamepadConnected ? " + HOTAS" : "HOTAS") : "");
             if (status != latestStatus) { tray.Text = status; latestStatus = status; }
         } catch (Exception ex) {
             try { Release(); Publish(new XPad(), false, clock.ElapsedMilliseconds+100); } catch { }
@@ -750,6 +798,7 @@ sealed class Bridge : ApplicationContext {
     protected override void ExitThreadCore() {
         timer.Stop(); Release();
         FinishDiagnostics();
+        if (hotas != null) { hotas.Dispose(); hotas = null; }
         try { Publish(new XPad(), false, clock.ElapsedMilliseconds+100); } catch { }
         tray.Visible=false; tray.Dispose();
         base.ExitThreadCore();
@@ -773,6 +822,11 @@ static class Program {
                 Console.Out.Flush();
                 return 0;
             }
+            // Diagnostic: read the HOTAS map once and report what the virtual gamepad would send.
+            // Usage: --hotas-probe <game folder> <map json> <output file>
+            if (args.Length > 3 && args[0] == "--hotas-probe") return HotasProbe(NormalizeGameRoot(args[1]), args[2], args[3]);
+            // Diagnostic: queue synthetic button presses for the first mapped device and check they are counted.
+            if (args.Length > 3 && args[0] == "--hotas-pulsetest") return HotasPulseTest(NormalizeGameRoot(args[1]), args[2], args[3]);
             string root = null, extraMod = null; bool launch = true, vrMode = false, diagnose = false; int diagSeconds = 0;
             for (int i=0; i<args.Length; i++) {
                 if (args[i] == "--game" && i+1<args.Length) root=args[++i];
@@ -796,6 +850,48 @@ static class Program {
         } catch (Exception ex) { MessageBox.Show(ex.Message, "FotG controller bridge"); return 1; }
     }
     // Both Knossos layouts and the override record resolve to the right launch folders.
+    static int HotasPulseTest(string game, string mapPath, string outPath) {
+        var report = new StringBuilder();
+        try {
+            HotasMapFile map = HotasMapFile.Load(mapPath);
+            EngineInfo engine = GameInstall.FindEngine(game, null);
+            if (map == null || engine == null || !engine.Sdl3) { report.AppendLine("SKIP: no map or no SDL3 engine"); return 3; }
+            using (HotasJoysticks joysticks = new HotasJoysticks(Path.GetDirectoryName(engine.Exe))) {
+                joysticks.Attach(map);
+                if (!joysticks.Connected(0)) { report.AppendLine("SKIP: device 0 is not connected"); return 3; }
+                joysticks.Poll();
+                joysticks.Presses(0, 7);
+                for (int i = 0; i < 3; i++) if (!joysticks.PushTestPress(0, 7)) { report.AppendLine("FAIL: SDL refused the test event"); return 4; }
+                joysticks.PushTestPress(0, 2);
+                joysticks.Poll();
+                int a = joysticks.Presses(0, 7), b = joysticks.Presses(0, 2), again = joysticks.Presses(0, 7);
+                report.AppendLine("button 7 presses=" + a + " button 2 presses=" + b + " after reading=" + again);
+                return a == 3 && b == 1 && again == 0 ? 0 : 5;
+            }
+        } catch (Exception ex) { report.AppendLine("ERROR: " + ex.Message); return 6; }
+        finally { File.WriteAllText(outPath, report.ToString()); }
+    }
+    static int HotasProbe(string game, string mapPath, string outPath) {
+        var report = new StringBuilder();
+        try {
+            HotasMapFile map = HotasMapFile.Load(mapPath);
+            if (map == null) { report.AppendLine("The map file is missing or invalid."); return 3; }
+            EngineInfo engine = GameInstall.FindEngine(game, null);
+            if (engine == null || !engine.Sdl3) { report.AppendLine("No SDL3 engine."); return 4; }
+            using (HotasJoysticks joysticks = new HotasJoysticks(Path.GetDirectoryName(engine.Exe))) {
+                joysticks.Attach(map);
+                bool up = false; HotasPadState s = new HotasPadState();
+                for (int i = 0; i < 20; i++) { joysticks.Poll(); s = HotasPad.Compose(map, joysticks, out up); System.Threading.Thread.Sleep(25); }
+                for (int d = 0; d < map.Devices.Count; d++) report.AppendLine("device " + d + " " + map.Devices[d].Guid + " connected=" + joysticks.Connected(d));
+                HotasFlightState flight = HotasPad.ComposeFlight(map, joysticks);
+                report.AppendLine("flight axes: mask=" + flight.Mask + " pitch=" + flight.Pitch + " yaw=" + flight.Yaw + " roll=" + flight.Roll + " throttle=" + flight.Throttle);
+                report.AppendLine("connected=" + up + " buttons=" + s.Buttons + " lt=" + s.LeftTrigger + " rt=" + s.RightTrigger +
+                    " lx=" + s.LeftX + " ly=" + s.LeftY + " rx=" + s.RightX + " ry=" + s.RightY);
+            }
+            return 0;
+        } catch (Exception ex) { report.AppendLine("ERROR: " + ex.Message); return 5; }
+        finally { File.WriteAllText(outPath, report.ToString()); }
+    }
     static bool SelfTestGameLayouts() {
         string temp = Path.Combine(Path.GetTempPath(), "FotGWheelSelfTest-" + Guid.NewGuid().ToString("N"));
         try {
@@ -828,7 +924,6 @@ static class Program {
     }
     static int SelfTest() {
         WinInput.DryRun=true;
-        if (!DiagReport.SelfTest()) return 40;
         MissionKeys mission = new MissionKeys();
         if (mission.Read("FLIGHT|missionkey=1|missionseq=8") != 0 ||
             mission.Read("FLIGHT|missionkey=1|missionseq=9") != 0x31 ||
@@ -851,6 +946,8 @@ static class Program {
             mission.Read("FLIGHT|missionkey=9|missionseq=0") != 0 ||
             mission.Read("FLIGHT|missionkey=9|missionseq=bad") != 0) return 15;
         if (!SelfTestHyperspace()) return 14;
+        if (!HotasPad.SelfTest()) return 16;
+        if (!DiagReport.SelfTest()) return 40;
         if (Marshal.SizeOf(typeof(WinInput.INPUT)) != 40) return 1;
         if (Marshal.SizeOf(typeof(XPad)) != 12 || Marshal.SizeOf(typeof(XState)) != 16) return 2;
         if (Math.Abs(Math.Max(-1.0, (short)-32768 / 32767.0)) != 1) return 3;

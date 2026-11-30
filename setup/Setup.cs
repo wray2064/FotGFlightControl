@@ -45,6 +45,8 @@ internal sealed class WheelSetup : Form {
     readonly Button play = new Button();
     readonly Button configure = new Button();
     readonly CheckBox overrideCheck = new CheckBox();
+    readonly CheckBox hotasCheck = new CheckBox();
+    string hotasRoot;           // the folder whose saved HOTAS choice the checkbox shows
     TableLayoutPanel status;
     string validatedRoot;
     string checkedVersion;      // the release Install will target
@@ -60,19 +62,20 @@ internal sealed class WheelSetup : Form {
         Text = "FotG Gamepad Wheel Setup";
         AutoScaleMode = AutoScaleMode.None;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(790, 520);
-        MinimumSize = new Size(720, 490);
+        ClientSize = new Size(790, 556);
+        MinimumSize = new Size(720, 526);
         Font = new Font("Consolas", 10);
         BackColor = Background;
         ForeColor = Ink;
         Icon = new Icon(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "FlightControl.ico"));
 
-        var page = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7, Padding = new Padding(24) };
+        var page = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 8, Padding = new Padding(24) };
         page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         page.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
         page.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
         page.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
         page.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
+        page.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
         page.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
         page.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         page.RowStyles.Add(new RowStyle(SizeType.Absolute, 55));
@@ -155,7 +158,18 @@ internal sealed class WheelSetup : Form {
         actions.Controls.Add(install, 0, 0);
         actions.Controls.Add(play, 1, 0);
         actions.Controls.Add(configure, 2, 0);
-        page.Controls.Add(actions, 0, 4);
+        page.Controls.Add(actions, 0, 5);
+
+        // Experimental, off unless ticked; only FotG 2 has what it needs.
+        hotasCheck.Text = "HOTAS (EXPERIMENTAL): joysticks, throttles and pedals. Leave off for gamepad.";
+        hotasCheck.Dock = DockStyle.Fill;
+        hotasCheck.ForeColor = Ink;
+        hotasCheck.FlatStyle = FlatStyle.Flat;
+        hotasCheck.Font = new Font("Consolas", 9);
+        hotasCheck.Padding = new Padding(8, 0, 0, 0);
+        hotasCheck.Cursor = Cursors.Hand;
+        hotasCheck.Visible = false;
+        page.Controls.Add(hotasCheck, 0, 4);
 
         details.Dock = DockStyle.Fill;
         details.Multiline = true;
@@ -165,7 +179,7 @@ internal sealed class WheelSetup : Form {
         details.ForeColor = Ink;
         details.BorderStyle = BorderStyle.None;
         details.Font = new Font("Consolas", 10);
-        page.Controls.Add(details, 0, 5);
+        page.Controls.Add(details, 0, 6);
 
         var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 1 };
         for (int i = 0; i < 5; i++) footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20));
@@ -174,7 +188,7 @@ internal sealed class WheelSetup : Form {
         footer.Controls.Add(MakeButton("Help", delegate { OpenDocument("Help.html"); }), 2, 0);
         footer.Controls.Add(MakeButton("About & credits", delegate { OpenDocument("About.html"); }), 3, 0);
         footer.Controls.Add(MakeButton("Close", Close), 4, 0);
-        page.Controls.Add(footer, 0, 6);
+        page.Controls.Add(footer, 0, 7);
 
         gamePath.Text = FindGame();
         Check();
@@ -319,6 +333,7 @@ internal sealed class WheelSetup : Form {
         install.Enabled = false;
         play.Enabled = false;
         configure.Enabled = false;
+        hotasCheck.Visible = false;
         string root = gamePath.Text.Trim().Trim('"');
         if (root.Length == 0) { verdict.Text = "CHOOSE THE FATE OF THE GALAXY GAME FOLDER"; details.Text = "Select the folder that contains kn_portable, or your Knossos library folder (the one that holds FotG_R or FotG_2 and bin). The game must be installed separately."; return; }
         try { root = Path.GetFullPath(root); } catch { verdict.Text = "INVALID FOLDER PATH"; details.Text = "Choose the game folder with Browse game."; return; }
@@ -375,6 +390,11 @@ internal sealed class WheelSetup : Form {
         bool running = Process.GetProcesses().Any(p => p.ProcessName.StartsWith("fs2_open", StringComparison.OrdinalIgnoreCase));
         if (running) { verdict.Text = "CLOSE THE GAME BEFORE INSTALLING"; details.Text = "The game is running. Close it, then click Check again."; return; }
         install.Enabled = true;
+        if (FotG2.IsFotG2(version)) {
+            // Read the saved choice once per folder, so Check again and Install keep what the player just ticked.
+            if (!String.Equals(hotasRoot, root, StringComparison.OrdinalIgnoreCase)) { hotasCheck.Checked = HotasOption.Enabled(prefs); hotasRoot = root; }
+            hotasCheck.Visible = true;
+        }
         verdict.Text = (installed ? "READY TO REPAIR OR UPDATE" : "READY TO INSTALL") + (verifiedOnline ? " · VERIFIED ONLINE" : usingOverride ? " · OVERRIDDEN" : "");
         details.Text = (verifiedOnline
                 ? "Fate of the Galaxy " + version + " is newer than this build's built-in list (" + SupportedText() + "), and has been checked with Flight Control " + BuildInfo.Version + " (listed online at manictrashpanda.dev).\r\n\r\n"
@@ -387,7 +407,9 @@ internal sealed class WheelSetup : Form {
         Check();
         if (!install.Enabled || validatedRoot == null) return;
         var options = new InstallOptions { GameRoot = validatedRoot, PackageRoot = AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar),
-            GameVersion = usingOverride ? checkedVersion : null, OverrideVersionCheck = usingOverride };
+            GameVersion = usingOverride ? checkedVersion : null, OverrideVersionCheck = usingOverride,
+            Hotas = FotG2.IsFotG2(checkedVersion) ? hotasCheck.Checked : (bool?)null };
+        var warnings = new System.Text.StringBuilder();
         string root = validatedRoot;
         install.Enabled = false;
         verdict.Text = "INSTALLING…";
@@ -395,19 +417,20 @@ internal sealed class WheelSetup : Form {
         System.Threading.ThreadPool.QueueUserWorkItem(delegate {
             var output = new System.Text.StringBuilder(); bool ok;
             try {
-                Installer.Run(options, line => output.AppendLine(line), line => output.AppendLine("WARNING: " + line));
+                Installer.Run(options, line => output.AppendLine(line), line => { output.AppendLine("WARNING: " + line); warnings.AppendLine("\r\nWARNING: " + line); });
                 ok = true;
             } catch (Exception error) { output.AppendLine(error.Message); ok = false; }
             BeginInvoke((Action)delegate {
+                hotasRoot = null;   // show what was actually saved
                 Check();
                 verdict.Text = ok ? "INSTALLATION COMPLETE" : "INSTALLATION FAILED";
                 details.Text = ok
-                    ? "Gamepad wheel installed in:\r\n" + root + "\r\n\r\nClick PLAY WITH WHEEL to start the game, or CONFIGURE to adjust flight response and macros.\r\n\r\nYour existing pilot and any previous add-on files were backed up."
+                    ? "Gamepad wheel installed in:\r\n" + root + "\r\n\r\nClick PLAY WITH WHEEL to start the game, or CONFIGURE to adjust flight response and macros.\r\n\r\nYour existing pilot and any previous add-on files were backed up." + warnings
                     : output.ToString().Trim();
             });
         });
     }
-    // Setup.exe --install --game <folder> [--game-version <v>] [--override-version-check] [--skip-pilot-reservation]
+    // Setup.exe --install --game <folder> [--game-version <v>] [--override-version-check] [--skip-pilot-reservation] [--hotas on|off]
     // installs without the window; output goes to standard output, exit code 0 on success.
     static int InstallCli(string[] args) {
         Func<string, string> value = name => { int i = Array.IndexOf(args, name); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; };
@@ -418,13 +441,15 @@ internal sealed class WheelSetup : Form {
         Action<string> say = line => { report.AppendLine(line); if (visible) Console.Out.WriteLine(line); };
         string game = value("--game");
         if (game == null) {
-            say("Usage: Setup.exe --install --game <folder> [--game-version <version>] [--override-version-check] [--skip-pilot-reservation]");
+            say("Usage: Setup.exe --install --game <folder> [--game-version <version>] [--override-version-check] [--skip-pilot-reservation] [--hotas on|off]");
             say("<folder> is the folder that contains kn_portable, or your Knossos library folder (for example Documents\\Freespace2-mods).");
             if (!visible) MessageBox.Show(report.ToString().Trim(), "Flight Control Setup");
             return 2;
         }
+        string hotas = value("--hotas");
+        if (hotas != null && hotas != "on" && hotas != "off") { say("Use --hotas on or --hotas off."); return 1; }
         try {
-            Installer.Run(new InstallOptions { GameRoot = game.Trim('"'), GameVersion = value("--game-version"), PackageRoot = AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar),
+            Installer.Run(new InstallOptions { Hotas = hotas == null ? (bool?)null : hotas == "on", GameRoot = game.Trim('"'), GameVersion = value("--game-version"), PackageRoot = AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar),
                 OverrideVersionCheck = args.Contains("--override-version-check"), SkipPilotReservation = args.Contains("--skip-pilot-reservation") },
                 line => say(line), line => say("WARNING: " + line));
             if (visible) Console.Out.Flush();

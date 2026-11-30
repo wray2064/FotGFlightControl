@@ -90,6 +90,29 @@ static class GameLayout {
 // engine, and an empty core package folder. Knossos lists it as a private mod; nothing of the game itself is touched.
 // Fate of the Galaxy 2 releases. The game updates in place (2.0.2 became 2.0.3), so folders are found by what is installed
 // instead of by one hard-coded name.
+// HOTAS is an experimental option chosen in Setup, off unless the player turns it on. The choice is a small file beside the
+// pilots. With no file yet, an install that already has a HOTAS profile (the earlier HOTAS download) counts as on.
+static class HotasOption {
+    public const string FileName = "fotg-hotas-enabled.txt";
+    static string Players(string prefsData) { return Path.Combine(prefsData, "players"); }
+    public static bool Enabled(string prefsData) {
+        try {
+            string players = Players(prefsData), choice = Path.Combine(players, FileName);
+            if (File.Exists(choice)) return File.ReadAllText(choice).Trim() == "1";
+            return File.Exists(Path.Combine(players, "fotg-hotas-profile.hotas")) || Applied(prefsData);
+        } catch (IOException) { return false; } catch (UnauthorizedAccessException) { return false; } catch (ArgumentException) { return false; }
+    }
+    // HOTAS bindings are on the pilot now; only the Console's "Gamepad mode" can take them off again.
+    public static bool Applied(string prefsData) {
+        string players = Players(prefsData);
+        return File.Exists(Path.Combine(players, "fotg-hotas-virtual.map")) || File.Exists(Path.Combine(players, "fotg-hotas-state.hotas"));
+    }
+    public static void Save(string prefsData, bool enabled) {
+        Directory.CreateDirectory(Players(prefsData));
+        File.WriteAllText(Path.Combine(Players(prefsData), FileName), enabled ? "1" : "0");
+    }
+}
+
 static class FotG2 {
     internal static readonly string[] Supported = { "2.0.3", "2.0.2" };   // newest first
 

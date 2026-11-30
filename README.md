@@ -1,6 +1,6 @@
 # Flight Control for Fate of the Galaxy
 
-**Flight Control 1.2.4** supports Fate of the Galaxy 2.0.2 and 2.0.3 through MyMod, and classic FotG 1.1.0 to 1.1.3. On Windows, create a pilot in FotG, close the game, extract the player ZIP, and run Setup.exe. Select the folder that contains `kn_portable` (portable Knossos) or your Knossos library folder (full Knossos). Launch Hangar Bay.exe from that folder. If something misbehaves on FotG 2, Hangar Bay's Diagnose page records a flight and builds a report.
+**Flight Control 1.3.0** supports Fate of the Galaxy 2.0.2 and 2.0.3 through MyMod, and classic FotG 1.1.0 to 1.1.3. On Windows, create a pilot in FotG, close the game, extract the player ZIP, and run Setup.exe. Select the folder that contains `kn_portable` (portable Knossos) or your Knossos library folder (full Knossos). Launch Hangar Bay.exe from that folder. If something misbehaves on FotG 2, Hangar Bay's Diagnose page records a flight and builds a report. Joysticks, throttles and pedals (HOTAS) are an experimental option on FotG 2, off unless ticked in Setup: see the [HOTAS guide](docs/web/HOTAS-Manual.md).
 
 See [Help](Help.html), the [FotG 2 install guide](docs/INSTALL-FLIGHT-CONTROL-2.md), and the [changelog](CHANGELOG.md). The Classic details below describe the established 1.x install path.
 

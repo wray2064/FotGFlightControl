@@ -70,17 +70,28 @@ partial class ControllerSetup {
   new MacroSpec("MATCH SPEED","match_speed","")
  };
 
- void ShowPage(bool deck,bool profiles=false,bool buttons=false){
+ void ShowPage(bool deck,bool profiles=false,bool buttons=false,bool hotas=false){
   if(flightPage==null||macroPage==null)return;
-  flightPage.Visible=!deck&&!profiles&&!buttons;macroPage.Visible=deck;profilePage.Visible=profiles;buttonsPage.Visible=buttons;
-  (buttons?buttonsPage:profiles?profilePage:deck?macroPage:flightPage).BringToFront();
-  if(nativeFooter!=null)nativeFooter.Visible=!deck&&!profiles&&!buttons;
-  if(embeddedCockpit)FitCockpit();
-  TabLook(flightTabButton,!deck&&!profiles&&!buttons);TabLook(deckTabButton,deck);TabLook(profileTab,profiles);TabLook(buttonsTab,buttons);
+  bool wasHotas=hotasPage!=null&&hotasPage.Visible;
+  flightPage.Visible=!deck&&!profiles&&!buttons&&!hotas;macroPage.Visible=deck;profilePage.Visible=profiles;buttonsPage.Visible=buttons;
+  if(hotasPage!=null)hotasPage.Visible=hotas;
+  if(hotasFooter!=null)hotasFooter.Visible=hotas;
+  (hotas?hotasPage:buttons?buttonsPage:profiles?profilePage:deck?macroPage:flightPage).BringToFront();
+  if(nativeFooter!=null)nativeFooter.Visible=!deck&&!profiles&&!buttons&&!hotas;
+  if(hotasPage!=null){if(hotas&&!wasHotas)EnterHotas();else if(!hotas&&wasHotas)LeaveHotas();}
+  if(embeddedCockpit||hotas||wasHotas)FitCockpit();
+  TabLook(flightTabButton,!deck&&!profiles&&!buttons&&!hotas);TabLook(deckTabButton,deck);TabLook(profileTab,profiles);TabLook(buttonsTab,buttons);TabLook(hotasTab,hotas);
  }
  void UpdateMode(){
   bool advanced=advancedMode.Checked;
   advancedMode.Text=advanced?"Advanced (Experimental)":"Default";
+  // HOTAS is an advanced feature: its tab cannot be clicked until Advanced is chosen, and choosing Simple leaves the page.
+  if(hotasTab!=null){
+   hotasTab.Enabled=advanced;
+   if(!advanced&&hotasPage!=null&&hotasPage.Visible)ShowPage(false);
+   else if(advanced)TabLook(hotasTab,hotasPage!=null&&hotasPage.Visible);
+   hotasTab.AccessibleDescription=advanced?"Tab":"Advanced feature: choose Advanced under Controls to use it";
+  }
   if(macroFlightRow==null)return;
   macroFlightRow.Enabled=advanced;
   macroLookRow.Enabled=advanced;
@@ -89,7 +100,7 @@ partial class ControllerSetup {
   macroCards.Enabled=advanced;
   cameraHold.Enabled=advanced;
  }
- void TabLook(Button b,bool on){if(b==null)return;b.BackColor=on?Color.FromArgb(110,88,8):Color.FromArgb(16,14,3);b.ForeColor=on?Color.White:Color.FromArgb(214,190,70);b.FlatAppearance.BorderSize=on?3:1;b.FlatAppearance.BorderColor=on?Color.FromArgb(255,236,120):Color.FromArgb(120,104,26);b.AccessibleDescription=on?"Selected tab":"Tab";}
+ internal void TabLook(Button b,bool on){if(b==null)return;b.BackColor=on?Color.FromArgb(110,88,8):Color.FromArgb(16,14,3);b.ForeColor=on?Color.White:Color.FromArgb(214,190,70);b.FlatAppearance.BorderSize=on?3:1;b.FlatAppearance.BorderColor=on?Color.FromArgb(255,236,120):Color.FromArgb(120,104,26);b.AccessibleDescription=on?"Selected tab":"Tab";}
  Control BuildMacroDeck(){
   var deck=Grid(1,7);macroDeckLayout=deck;deck.BackColor=Surface;TargetingFrame.Apply(deck);deck.Padding=new Padding(12);Rows(deck,34,40,-1,46,46,46,118);
   macroHeading=LabelText("04 / COMMAND WHEEL  ·  MACROS ON CARDINALS / MISSION ON DIAGONALS",12,Cyan);
@@ -533,7 +544,7 @@ partial class ControllerSetup {
    RenderMacroConfig(DefaultMacros,"medium",true,"classic",375,false).Contains("look_enabled = false")&&
    RenderMacroConfig(DefaultMacros,"medium",true,"classic",250,true,false,true,600,new[]{"shields_max","none","none","none","none","none","none"}).Contains("camera_hold_enabled = false")&&
    RenderMacroConfig(DefaultMacros,"medium",true,"classic",250,true,false,true,600,new[]{"shields_max","none","none","none","none","none","none"}).Contains("A=\"shields_max\"")&&
-   LayoutSelfTest()&&ButtonsAndAxesSelfTest()&&
+   LayoutSelfTest()&&ButtonsAndAxesSelfTest()&&HotasSelfTest()&&
    RenderMacroConfig(DefaultMacros,"medium",true,"custom").Contains("flight_axes = \"custom\"")&&
    RenderMacroConfig(DefaultMacros,tapBindings:new[]{"countermeasure","none","x","third_gun","afterburner","cycle_ship_mode","match_speed","target_next_subsystem"}).Contains("tap_bindings = { A=\"countermeasure\", B=\"none\", X=\"target_next\"");
  }
