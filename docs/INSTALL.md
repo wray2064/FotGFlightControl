@@ -17,20 +17,15 @@ does not include the game or engine.
    or an installed mission pack, then choose **Launch · Standard Flight** or
    **Launch · OpenXR VR**. The command wheels stay active in either mode.
 
-Hangar Bay has four sections: **Deploy** launches the selected game or mission
-pack; **Console** opens Flight Response and Command Wheel / Macros; **Service**
+Hangar Bay has five sections: **Deploy** launches the selected game or mission
+pack; **Console** holds Flight response, Wheels, Buttons and Profiles; **Service**
 lists backups and offers Repair Setup, Choose Controller, and Remove Tool;
-**Guide** displays the bundled help. The standalone launchers remain available
+**Guide** displays the bundled help; **Diagnose** (FotG 2) records a flight and builds a report. The standalone launchers remain available
 for advanced use.
 
 ![Hangar Bay Deploy screen with game and VR launch options](screenshots/hangar-deploy.png)
 
-The **Console** includes a live controller preview and a separate Command Wheel /
-Macros tab. **Service** shows backups and maintenance actions.
-
-| Console | Command Wheel / Macros | Service | Guide |
-| --- | --- | --- | --- |
-| [Controller preview](screenshots/hangar-console.png) | [Four macro slots](screenshots/hangar-macros.png) | [Backups and repair](screenshots/hangar-service.png) | [Built-in help](screenshots/hangar-guide.png) |
+The **Console** includes a live controller preview. **Service** shows backups and maintenance actions.
 
 Close the game before installing, repairing or changing pilot settings. If Setup
 reports **First run required**, create a pilot in the unmodified game, close it,
@@ -46,7 +41,7 @@ is `Setup.exe --install --game <folder> --game-version <version> --override-vers
 
 **Console** opens Flight Control settings. Use its Flight Response page to
 sample center drift and set sensitivity/deadzone. **Apply with backup** saves
-those pilot settings. The Command Wheel / Macro Deck page configures flight axes,
+those pilot settings. The Wheels page configures flight axes,
 four macros, pitch direction, and wheel text. **Classic direct** keeps the tested
 right-stick pitch; **Classic inverted pitch** reverses its vertical direction.
 In flight, D-pad Right opens the four macros on cardinal slots and mission
@@ -56,7 +51,7 @@ whether the jump is allowed. Dock / confirm sends Enter, while some missions
 require a numbered response instead.
 The **D-pad hold to look** slider changes when a held direction starts its view;
 **Disable look around** makes the D-pad open wheels without view controls.
-**Hold Menu cycles camera** is on by default. **Buttons...** sets a quick-press action for A, B, X, Y, LB, RB, L3 and R3
+**Hold Menu cycles camera** is on by default. The **Buttons** page (Advanced mode) sets a quick-press action for A, B, X, Y, LB, RB, L3 and R3
 and, with **Use long presses** on, a long-press action for all but Y.
 **Custom axes** under Flight Axes, then **Edit axes...**, picks the stick axis
 for yaw, pitch, roll and throttle.
