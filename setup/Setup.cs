@@ -148,7 +148,7 @@ internal sealed class WheelSetup : Form {
         install.Click += delegate { Install(); };
         play.Text = "PLAY WITH WHEEL";
         StyleButton(play, false);
-        play.Click += delegate { OpenInstalled(checkedVersion=="2.0.2"?"Hangar Bay.exe":"Play with Gamepad Wheel.exe"); };
+        play.Click += delegate { OpenInstalled(FotG2.IsFotG2(checkedVersion)?"Hangar Bay.exe":"Play with Gamepad Wheel.exe"); };
         configure.Text = "CONFIGURE";
         StyleButton(configure, false);
         configure.Click += delegate { OpenInstalled("Configure Gamepad Wheel.exe"); };
@@ -246,9 +246,10 @@ internal sealed class WheelSetup : Form {
     // Game releases this build supports (Installer.cs holds the list; keep WheelBridge.cs in step).
     // Add a release only after the preset builder in Installer.cs accepts its control defaults.
     static readonly string[] SupportedVersions = Installer.SupportedVersions;
-    static string SupportedText() { return String.Join(", ", SupportedVersions.Reverse()) + ", 2.0.2"; }
+    static string SupportedText() { return String.Join(", ", SupportedVersions.Reverse()) + ", " + FotG2.SupportedText(); }
     // The newest installed release with a manifest, supported or not, for the version override.
     static string NewestInstalledVersion(string root) {
+        if (InstalledVersions(root).Length == 0) return FotG2.Newest(root);   // a newer FotG 2 can be overridden too
         Version best = null; string bestText = null;
         foreach (string v in InstalledVersions(root)) {
             Version parsed;
@@ -282,11 +283,12 @@ internal sealed class WheelSetup : Form {
     }
     static string GameLibrary(string root) { return Path.Combine(GameLayout.Library(root), "FotG_R"); }
     static string GameManifest(string root, string version) {
-        return version=="2.0.2" ? Path.Combine(GameLayout.Library(root), @"FotG_2\FotG_2-2.0.2\mod.json") : Path.Combine(GameLibrary(root), "FotG_R-" + version, "mod.json");
+        return FotG2.IsFotG2(version) ? FotG2.Manifest(root, version) : Path.Combine(GameLibrary(root), "FotG_R-" + version, "mod.json");
     }
     // The newest supported release present, or null.
     static string GameVersion(string root) {
-        if (File.Exists(GameManifest(root,"2.0.2")) && (GameInstall.HasMyMod(root) || !SupportedVersions.Any(v => File.Exists(GameManifest(root, v))))) return "2.0.2";
+        string second = FotG2.SupportedInstalled(root);
+        if (second != null && (GameInstall.HasMyMod(root) || !SupportedVersions.Any(v => File.Exists(GameManifest(root, v))))) return second;
         foreach (string version in SupportedVersions) if (File.Exists(GameManifest(root, version))) return version;
         return null;
     }
@@ -354,7 +356,7 @@ internal sealed class WheelSetup : Form {
         } catch { verdict.Text = "GAME MANIFEST COULD NOT BE READ"; details.Text = "The game installation may be incomplete."; return; }
         validatedRoot = root;
         string prefs = Path.Combine(GameLayout.Prefs(root), "data");
-        bool ini = File.Exists(Path.Combine(prefs, version=="2.0.2"?"FotG_2_settings.ini":"FotG_R_settings.ini"));
+        bool ini = File.Exists(Path.Combine(prefs, FotG2.IsFotG2(version)?"FotG_2_settings.ini":"FotG_R_settings.ini"));
         string pilots = Path.Combine(prefs, "players");
         bool pilot = false;
         if (Directory.Exists(pilots)) foreach (string file in Directory.GetFiles(pilots, "*.json")) {
@@ -362,8 +364,8 @@ internal sealed class WheelSetup : Form {
                 if (data.ContainsKey("version") && Convert.ToInt32(data["version"]) == 4) { pilot = true; break; } }
             catch { }
         }
-        bool installed = version=="2.0.2"?File.Exists(Path.Combine(root,"Hangar Bay.exe")):File.Exists(Path.Combine(root, "GamepadMods", "FotG_Gamepad_Wheel", "WheelBridge.exe"));
-        play.Enabled = File.Exists(Path.Combine(root, version=="2.0.2"?"Hangar Bay.exe":"Play with Gamepad Wheel.exe"));
+        bool installed = FotG2.IsFotG2(version)?File.Exists(Path.Combine(root,"Hangar Bay.exe")):File.Exists(Path.Combine(root, "GamepadMods", "FotG_Gamepad_Wheel", "WheelBridge.exe"));
+        play.Enabled = File.Exists(Path.Combine(root, FotG2.IsFotG2(version)?"Hangar Bay.exe":"Play with Gamepad Wheel.exe"));
         configure.Enabled = File.Exists(Path.Combine(root, "Configure Gamepad Wheel.exe"));
         if (!ini || !pilot) {
             verdict.Text = "FIRST RUN REQUIRED";

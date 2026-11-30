@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.4 HOTAS (experimental)
+
+Hotfix.
+
+- **Fate of the Galaxy 2.0.3.** The game updated and Flight Control refused it. Setup now installs on 2.0.2 and 2.0.3, and Hangar Bay starts whatever FotG 2 release is installed, so a later game update will not stop it launching.
+- **Save Wheel works in Default mode.** With a subsystem macro (one of the default four) Save Wheel stopped with "choose a subsystem" unless the Console was in Advanced mode.
+- **Save Wheel works on Fate of the Galaxy 2.** The Console asked for the FotG_Gamepad_Wheel folder and would not save or load macros, button actions, wheel layouts or custom stick axes on FotG 2 installs.
+
 ## 1.2.3 HOTAS (experimental)
 
 An experimental branch of 1.2.0 with a HOTAS tab, for Fate of the Galaxy **2.0.2 only**. It does not support FotG 1.1.3 or earlier. It is published separately from the regular 1.2.0 download while players help define what the HOTAS support should do before it is merged into the main release.

@@ -235,20 +235,28 @@ static class Installer {
         string players = Path.Combine(prefs, @"data\players");
         if (!File.Exists(ini) || !Directory.Exists(players) || !Directory.GetFiles(players, "*.json").Any())
             throw new InstallException("Launch FotG 2 and create a pilot before installing.");
-        if (GameInstall.FindEngine(root, "2.0.2") == null)
+        if (GameInstall.FindEngine(root, null) == null)
             throw new InstallException("The FotG 2 SDL3 engine is missing.");
         string source = Path.Combine(o.PackageRoot, "FotG_Gamepad_Wheel");
         string support = Path.Combine(root, "Flight Control Console");
         string core = GameInstall.MyModCore(root);
-        // Knossos installs FotG 2 either as one folder per package (FG_Core\...) or merged into one data folder.
-        string fotg2 = Path.Combine(GameLayout.Library(root), "FotG_2", "FotG_2-2.0.2");
+        // The release to install against: a supported one, or (with the version override) the newest installed.
+        string release = FotG2.IsFotG2(o.GameVersion) && File.Exists(FotG2.Manifest(root, o.GameVersion)) ? o.GameVersion : FotG2.SupportedInstalled(root);
+        if (release == null && o.OverrideVersionCheck) release = FotG2.Newest(root);
+        if (release != null && !FotG2.Supported.Contains(release) && !o.OverrideVersionCheck) release = null;
+        if (release == null)
+            throw new InstallException("This Flight Control build supports Fate of the Galaxy " + FotG2.SupportedText() + ". "
+                + (FotG2.Newest(root) != null ? "Fate of the Galaxy " + FotG2.Newest(root) + " is installed: check for a newer Flight Control, or use the version override (compatibility cannot be guaranteed)." : "No Fate of the Galaxy 2 release was found.") + " Nothing was changed.");
+        log("Fate of the Galaxy " + release + (FotG2.Supported.Contains(release) ? "" : " (version check overridden)"));
+        // Knossos installs FotG 2 either as one folder per package (FG_Core\\...) or merged into one data folder.
+        string fotg2 = FotG2.Folder(root, release);
         string stock = Path.Combine(fotg2, "FG_Core", "data", "tables", "Controlconfigdefaults.tbl");
         if (!File.Exists(stock) && File.Exists(Path.Combine(fotg2, "data", "tables", "Controlconfigdefaults.tbl")))
             stock = Path.Combine(fotg2, "data", "tables", "Controlconfigdefaults.tbl");
         string table = Path.Combine(core, @"data\tables\Controlconfigdefaults.tbl");
         string config = Path.Combine(core, @"data\tables\lua\zz_fotg_wheel_config-sct.lua");
         if (!File.Exists(stock))
-            throw new InstallException("This Flight Control build supports Fate of the Galaxy 2.0.2 only, and its control table was not found at " + stock + ". Nothing was changed.");
+            throw new InstallException("The control table of Fate of the Galaxy " + release + " was not found at " + stock + ". Nothing was changed.");
         string generated = Presets.FromTable(File.ReadAllText(stock), Presets.Sdl3Axes, true);
         var presetSections = Regex.Matches(generated, @"(?ms)^#ControlConfigOverride\b.*?^#End\b");
         if (presetSections.Count != 3) throw new InstallException("Unexpected FotG 2 control presets.");

@@ -262,9 +262,11 @@ partial class ControllerSetup {
  }
  void UpdateArgumentState(int i){
   var selected=macroActions[i].SelectedItem as MacroAction;
-  macroArguments[i].Enabled=selected!=null&&selected.Id=="target_enemy_subsystem";
-  if(macroArguments[i].Enabled&&macroArguments[i].SelectedIndex<0)macroArguments[i].SelectedIndex=0;
-  if(!macroArguments[i].Enabled)macroArguments[i].SelectedIndex=-1;
+  // Keep the choice in a variable: in Default mode the whole card is disabled, so the box's own Enabled reads false.
+  bool needsSubsystem=selected!=null&&selected.Id=="target_enemy_subsystem";
+  macroArguments[i].Enabled=needsSubsystem;
+  if(needsSubsystem&&macroArguments[i].SelectedIndex<0)macroArguments[i].SelectedIndex=0;
+  if(!needsSubsystem)macroArguments[i].SelectedIndex=-1;
  }
  void SetMacro(int i,MacroSpec spec){
   macroLabels[i].Text=spec.Label;
@@ -300,7 +302,7 @@ partial class ControllerSetup {
  }
  void BrowseWheelMod(){
   using(var d=new FolderBrowserDialog()){
-   d.Description="Select the FotG_Gamepad_Wheel mod folder";
+   d.Description="Select the wheel folder: FotG_Gamepad_Wheel (1.1.x) or MyMod's core folder (FotG 2)";
    if(Directory.Exists(wheelModFolder))d.SelectedPath=wheelModFolder;
    if(d.ShowDialog(this)!=DialogResult.OK)return;
    wheelModFolder=d.SelectedPath;
@@ -308,10 +310,17 @@ partial class ControllerSetup {
    LoadMacroConfig();
   }
  }
+ // 1.1.x keeps the wheel in GamepadMods\\FotG_Gamepad_Wheel; FotG 2 keeps it in MyMod\\core.
+ internal static bool IsWheelFolder(string folder){
+  string full=Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar);
+  string name=Path.GetFileName(full),parent=Path.GetFileName(Path.GetDirectoryName(full)??"");
+  return String.Equals(name,WheelFolderName,StringComparison.OrdinalIgnoreCase)
+   ||(String.Equals(name,"core",StringComparison.OrdinalIgnoreCase)&&parent.StartsWith("MyMod",StringComparison.OrdinalIgnoreCase));
+ }
  string MacroConfigPath(){
   if(String.IsNullOrWhiteSpace(wheelModFolder))throw new Exception("Choose the installed FotG_Gamepad_Wheel mod folder first.");
-  if(!String.Equals(Path.GetFileName(Path.GetFullPath(wheelModFolder).TrimEnd(Path.DirectorySeparatorChar)),WheelFolderName,StringComparison.OrdinalIgnoreCase))
-   throw new Exception("Select the FotG_Gamepad_Wheel folder, not the game or Lua subfolder.");
+  if(!IsWheelFolder(wheelModFolder))
+   throw new Exception("Select the wheel folder: FotG_Gamepad_Wheel (1.1.x) or MyMod's core folder (FotG 2), not the game or Lua subfolder.");
   string lua=Path.Combine(wheelModFolder,"data","tables","lua");
   if(!Directory.Exists(lua))throw new Exception("The wheel mod's data/tables/lua folder was not found.");
   if(!File.Exists(Path.Combine(lua,"zzz_fotg_wheel-sct.lua")))throw new Exception("The wheel runtime was not found. Install the wheel mod before saving macros.");

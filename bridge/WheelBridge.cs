@@ -358,7 +358,7 @@ sealed class Bridge : ApplicationContext {
             string config = Path.Combine(diagWheelRoot, "data", "tables", "lua", "zz_fotg_wheel_config-sct.lua");
             string settings = DiagReport.CollectSettings(dir, root, Path.Combine(preferences, "data"), table, config);
             string environment = "Flight Control " + BuildInfo.Version + " (" + (diagMyMod ? "Fate of the Galaxy 2 / MyMod" : "classic") + ")\r\n"
-                + "Game: " + (diagMyMod ? "2.0.2" : (GameVersion(root) ?? "?")) + ", engine " + diagEngine + "\r\nWindows: " + WindowsName() + "\r\n"
+                + "Game: " + (diagMyMod ? (FotG2.Newest(root) ?? "?") : (GameVersion(root) ?? "?")) + ", engine " + diagEngine + "\r\nWindows: " + WindowsName() + "\r\n"
                 + "Recorded: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm");
             string zip = DiagReport.Package(dir, DiagReport.Build(dir, settings, environment));
             if (diagLimitMs > 0) { File.WriteAllText(Path.Combine(dir, "..", "last-report.txt"), zip); return; }   // test runs: no windows
@@ -440,7 +440,9 @@ sealed class Bridge : ApplicationContext {
     void LaunchMyMod() {
         string library = GameLayout.Library(root);
         const string wheel = @"FotG_2\MyMod-1.0.0\core";
-        const string basePath = @"FotG_2\FotG_2-2.0.2";
+        string release = FotG2.Newest(root);   // whatever the game has updated itself to
+        if (release == null) throw new FileNotFoundException("No Fate of the Galaxy 2 release was found. Install or repair it in Knossos.");
+        string basePath = Path.Combine("FotG_2", "FotG_2-" + release);
         if (!File.Exists(Path.Combine(library, wheel, @"data\tables\lua\zzz_fotg_wheel-sct.lua")))
             throw new FileNotFoundException("The command wheel overlay is missing from MyMod.");
         EngineInfo engine = GameInstall.FindEngine(root, null);
