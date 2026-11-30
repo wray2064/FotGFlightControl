@@ -353,7 +353,9 @@ sealed class Bridge : ApplicationContext {
     void LaunchMyMod() {
         string library = GameLayout.Library(root);
         const string wheel = @"FotG_2\MyMod-1.0.0\core";
-        const string basePath = @"FotG_2\FotG_2-2.0.2";
+        string release = FotG2.Newest(root);   // whatever the game has updated itself to
+        if (release == null) throw new FileNotFoundException("No Fate of the Galaxy 2 release was found. Install or repair it in Knossos.");
+        string basePath = Path.Combine("FotG_2", "FotG_2-" + release);
         if (!File.Exists(Path.Combine(library, wheel, @"data\tables\lua\zzz_fotg_wheel-sct.lua")))
             throw new FileNotFoundException("The command wheel overlay is missing from MyMod.");
         EngineInfo engine = GameInstall.FindEngine(root, null);

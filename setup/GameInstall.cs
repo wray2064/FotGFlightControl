@@ -88,6 +88,34 @@ static class GameLayout {
 // A vanilla Knossos has no way to create the MyMod that Flight Control installs into (only the Fate of the Galaxy 2
 // launcher makes one). Setup creates the same minimal private mod: a mod.json that depends on FotG_2 and the SDL3
 // engine, and an empty core package folder. Knossos lists it as a private mod; nothing of the game itself is touched.
+// Fate of the Galaxy 2 releases. The game updates in place (2.0.2 became 2.0.3), so folders are found by what is installed
+// instead of by one hard-coded name.
+static class FotG2 {
+    internal static readonly string[] Supported = { "2.0.3", "2.0.2" };   // newest first
+
+    internal static bool IsFotG2(string version) { return version != null && version.StartsWith("2.", StringComparison.Ordinal); }
+    internal static string Folder(string root, string version) { return Path.Combine(GameLayout.Library(root), "FotG_2", "FotG_2-" + version); }
+    internal static string Manifest(string root, string version) { return Path.Combine(Folder(root, version), "mod.json"); }
+
+    // Every installed FotG 2 release (a folder with mod.json), newest first.
+    internal static string[] Installed(string root) {
+        try {
+            string library = Path.Combine(GameLayout.Library(root), "FotG_2");
+            if (!Directory.Exists(library)) return new string[0];
+            Version parsed;
+            return Directory.GetDirectories(library, "FotG_2-*")
+                .Select(d => Path.GetFileName(d).Substring("FotG_2-".Length))
+                .Where(v => Version.TryParse(v, out parsed) && File.Exists(Manifest(root, v)))
+                .OrderByDescending(v => new Version(v)).ToArray();
+        } catch { return new string[0]; }
+    }
+    // The newest installed release this build supports, or null.
+    internal static string SupportedInstalled(string root) { return Installed(root).FirstOrDefault(v => Supported.Contains(v)); }
+    // The newest installed release, supported or not: what the launcher starts, so a game update never stops it.
+    internal static string Newest(string root) { return Installed(root).FirstOrDefault(); }
+    internal static string SupportedText() { return String.Join(", ", Supported.Reverse()); }
+}
+
 static class MyModTemplate {
     const string Json = @"{
   ""mod_source"": ""nebula"",
@@ -148,7 +176,7 @@ static class MyModTemplate {
 }";
 
     internal static bool HasFotG2(string root) {
-        return File.Exists(Path.Combine(GameLayout.Library(root), "FotG_2", "FotG_2-2.0.2", "mod.json"));
+        return FotG2.Installed(root).Length > 0;
     }
 
     // Creates MyMod 1.0.0 when FotG 2.0.2 is installed and no MyMod exists. Returns true when it was created.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.4
+
+Hotfix.
+
+- **Fate of the Galaxy 2.0.3.** The game updated and Flight Control refused it. Setup now installs on 2.0.2 and 2.0.3, and Hangar Bay starts whatever FotG 2 release is installed, so a later game update will not stop it launching.
+- **Save Wheel works in Default mode.** With a subsystem macro (one of the default four) Save Wheel stopped with "choose a subsystem" unless the Console was in Advanced mode, on both game versions.
+- **Save Wheel works on Fate of the Galaxy 2.** The Console asked for the FotG_Gamepad_Wheel folder and would not save or load macros, button actions, wheel layouts or custom stick axes on FotG 2 installs.
+
 ## 1.2.2
 
 Works with a vanilla (full) Knossos library that has no MyMod and keeps Fate of the Galaxy 2's data merged.
