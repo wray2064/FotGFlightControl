@@ -106,7 +106,7 @@ $manifest = [ordered]@{
         sha256 = $hash
         notes = "https://manictrashpanda.dev/games/FotGFlightControl/hotas/"
     }
-    verifiedGameVersions = [ordered]@{ $version = @('2.0.2') }
+    verifiedGameVersions = [ordered]@{ $version = @('2.0.2', '2.0.3') }
 }
 [IO.File]::WriteAllText((Join-Path $dist 'update.json'), ($manifest | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
 Write-Host "Update manifest: $(Join-Path $dist 'update.json')"
