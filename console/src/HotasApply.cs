@@ -91,6 +91,9 @@ partial class ControllerSetup {
    foreach(string id in HotasAxisActions.Values)AppendHotasUnbound(text,id);
    axes=new Dictionary<string,FlightAxisBinding>();
   }
+  // The joystick slot now holds the HOTAS, so a flight axis left over from the gamepad layout would read an unrelated
+   // control (a T.Flight twist grip as pitch). Axes the profile does not assign are cleared.
+  if(axes.Count>0)foreach(var spare in HotasAxisActions.Where(a=>!axes.ContainsKey(a.Key)))AppendHotasUnbound(text,spare.Value);
   foreach(var entry in axes){
    bool absolute=entry.Key=="Absolute throttle";
    var binding=entry.Value;
@@ -98,9 +101,6 @@ partial class ControllerSetup {
    if(!absolute)flags.Add("RELATIVE");
    if(binding.Invert)flags.Add("INVERTED");
    AppendHotasBinding(text,HotasAxisActions[entry.Key],"Primary",slots[binding.DeviceIndex],String.Join(", ",flags),binding.InputIndex);
-   if(absolute&&!axes.ContainsKey("Relative throttle"))text.AppendLine("    $Bind: JOY_REL_THROTTLE_AXIS")
-    .AppendLine("        $Primary:").AppendLine("            $Controller: CID_NONE")
-    .AppendLine("        $Secondary:").AppendLine("            $Controller: CID_NONE");
   }
   if(profile.FlightButtons!=null)foreach(var entry in profile.FlightButtons){
    var binding=entry.Value;
@@ -135,10 +135,9 @@ partial class ControllerSetup {
    .Select(k=>HotasAxisActions[k]).Concat((profile.FlightButtons??new Dictionary<string,FlightAxisBinding>()).Keys
    .Select(k=>HotasButtonActions[k])));
   if(profile.AxisMode=="Precision"&&profile.FlightAxes!=null&&profile.FlightAxes.Count>0)foreach(string id in HotasAxisActions.Values)kept.Add(id);
-  bool absoluteOnly=kept.Contains("JOY_ABS_THROTTLE_AXIS")&&!kept.Contains("JOY_REL_THROTTLE_AXIS");
-  foreach(Match bind in Regex.Matches(block.Value,@"(?im)^\s*\$Bind:\s*(\w+)")){
+  foreach(Match bind in Regex.Matches(block.Value,@"(?im)^\s*\$Bind:\s*(\w+)(\s*\$Primary:\s*\$Controller:\s*CID_NONE)?")){
    string id=bind.Groups[1].Value;
-   if((id=="JOY_REL_THROTTLE_AXIS"&&absoluteOnly)||kept.Contains(id))continue;
+   if(bind.Groups[2].Success||kept.Contains(id))continue;                              // a cleared axis is not an assignment
    string name=HotasAxisActions.Concat(HotasButtonActions).Where(p=>p.Value==id).Select(p=>p.Key).FirstOrDefault()??id;
    if(!dropped.Contains(name))dropped.Add(name);
   }
@@ -197,6 +196,11 @@ partial class ControllerSetup {
   var slots=new Dictionary<int,int>{{0,0},{1,1}};
   string applied=HotasTable(table,profile,slots);
   if(!applied.Contains("$Bind: FIRE_PRIMARY")||!applied.Contains("CID_JOY0")||HotasTable(applied,profile,slots)!=applied)return false;
+  profile.FlightAxes["Yaw"]=new FlightAxisBinding{DeviceIndex=0,InputIndex=3};
+  string oneAxis=HotasTable(table,profile,slots);
+  if(!Regex.IsMatch(oneAxis,@"\$Bind: JOY_PITCH_AXIS\s+\$Primary:\s+\$Controller: CID_NONE")||Regex.Matches(oneAxis,@"\$Bind: JOY_\w+_AXIS").Count!=5)return false;
+  if(HotasDroppedActions(oneAxis,profile).Count!=0)return false;                      // cleared axes are not reported as removed
+  profile.FlightAxes.Clear();
   profile.FlightButtons.Remove("Fire secondary");
   var dropped=HotasDroppedActions(applied,profile);
   if(dropped.Count!=1||dropped[0]!="Fire secondary")return false;
@@ -540,6 +544,9 @@ partial class ControllerSetup {
   var dropped=HotasDroppedActions(File.ReadAllText(table),profile);
   string warning=dropped.Count==0?"":"\r\n\r\nThis replaces the installed HOTAS bindings. These are installed but not in this profile, and will be removed:\r\n"+
    String.Join(", ",dropped);
+  var spare=new[]{"Pitch","Yaw","Roll"}.Where(a=>!axes.ContainsKey(a)).ToList();
+  if(!axes.ContainsKey("Absolute throttle")&&!axes.ContainsKey("Relative throttle"))spare.Add("Throttle");
+  if(axes.Count>0&&spare.Count>0)warning+="\r\n\r\nNo axis is assigned for: "+String.Join(", ",spare)+". The ship will not respond to them.";
   string summary=(precision?buttons.Count:axes.Count+buttons.Count)+" game binding(s) on "+devices.Length+" joystick device(s), "+features.Count+" Flight Control binding(s)"+
    (precision?", and "+axes.Count+" flight axes processed by Flight Control (precision)":"");
   if(Say(this,"Apply the HOTAS preset to "+Path.GetFileNameWithoutExtension(path)+": "+summary+"?"+warning,"Apply HOTAS",

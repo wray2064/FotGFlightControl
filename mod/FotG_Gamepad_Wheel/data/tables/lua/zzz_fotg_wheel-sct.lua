@@ -198,12 +198,35 @@ local function is_flight_state(state)
     return true
 end
 
+local function players_file(name)
+    local body
+    pcall(function()
+        local file = cf.openFile(name, "r", "data/players")
+        if file and file:isValid() then body = file:read("*a") end
+        if file then file:close() end
+    end)
+    return type(body) == "string" and body or ""
+end
+
+-- True when the Console applied HOTAS game bindings. They live in the "default" preset, so the
+-- gamepad presets below must not replace it. The files only change while the game is closed.
+function W:hotas_bindings_applied()
+    if self.hotas_applied == nil then
+        local state = players_file("fotg-hotas-state.hotas")
+        self.hotas_applied = state:find('"Active":true', 1, true) ~= nil
+            and (state:find('"AppliedSlots":["', 1, true) ~= nil
+                or players_file("fotg-hotas-virtual.map"):find('"Flight":{', 1, true) ~= nil)
+    end
+    return self.hotas_applied
+end
+
 function W:ensure_flight_axes()
     local config = FotGWheelConfig or {}
     local presets = { classic = "FotG Classic Native", classic_inverted = "FotG Classic Inverted", custom = "FotG Custom" }
     local preset = presets[config.flight_axes]
     if not preset then return end
     if not ui or not ui.ControlConfig then return end
+    if self:hotas_bindings_applied() then preset = "default" end
     -- A Custom preset missing from the control table (for example after a repair that
     -- predates it) falls back to Classic once instead of retrying every frame.
     if preset == "FotG Custom" and self.custom_axes_missing then preset = "FotG Classic Native" end
@@ -1337,6 +1360,8 @@ function W:diag_flush()
 end
 
 function W:diag_bindings()
+    local ok_preset, preset = pcall(function() return ui.ControlConfig.getCurrentPreset() end)
+    self.diag_lines[#self.diag_lines + 1] = "P|" .. (ok_preset and tostring(preset or ""):gsub("[|\r\n]", "/") or "unavailable")
     for _, action in ipairs(DIAG_ACTIONS) do
         local ok, name = pcall(function()
             local binding = io.Keybinding[action]

@@ -132,6 +132,7 @@ Press **Control not listed?** and use the control. If it lights up, it is listed
 **Apply to pilot** writes your assignments for the selected pilot. Close the game first.
 
 - Game actions are written to Flight Control's control table, and your devices are set as the game's joysticks.
+- A flight axis with nothing assigned is cleared, so the ship does not respond to it. Apply tells you which ones are empty.
 - Flight Control actions are written to a small map file that the launcher reads.
 - Before anything is changed, a backup is made. **Restore backup** puts back exactly what the last Apply changed.
 - If something that was installed is not in your profile any more, Apply tells you before it removes it.
@@ -161,6 +162,7 @@ Not available: Fate of the Galaxy 1.1.x, hats other than the first for game acti
 
 | What you see | What to do |
 |---|---|
+| Throttle, pitch, trigger or hat do the wrong thing | Update to Flight Control 1.3.1 or later, give Pitch, Yaw, Roll and a throttle each an axis, then **Apply to pilot** with the game closed. |
 | "Select your FotG 2 installation first" | Use **Game / pilot** at the bottom and pick the game folder and a pilot. |
 | The ship drifts or twitches at rest in Precision | Open **Axes…**, calibrate that axis and use the recommended dead zone. |
 | A button fires while a wheel is open | That button is bound to a game action. Use **Right trigger** and **Wheel: select** instead (section 5). |

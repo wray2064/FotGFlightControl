@@ -258,11 +258,28 @@ static class DiagReport {
         }
         focusedShare = totalMs > 0 ? (double)focusedMs / totalMs : 0;
         lua = new List<LuaRow>(); bindings = new List<string>();
+        // With only a joystick the bridge sends the game no input, so the script has no sequence number to match on.
+        // Those samples are placed by the script's own clock, counted from the first moment the bridge saw flight.
+        long flightStart = -1; double clockStart = double.NaN;
+        foreach (string line in Lines(Path.Combine(dir, "bridge.csv")).Skip(1)) {
+            string[] f = line.Split(',');
+            if (f.Length >= 5 && f[4] == "FLIGHT") { flightStart = Lng(f[0]); break; }
+        }
         foreach (string file in Directory.GetFiles(dir, "lua-*.csv").OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
             foreach (string line in Lines(file)) {
                 string[] f = line.Split('|');
                 if (f.Length >= 3 && f[0] == "B") bindings.Add(f[1] + " = " + f[2]);
-                else if (f.Length >= 11 && f[0] == "S") lua.Add(new LuaRow { Seq = Lng(f[1]), State = f[3], Mode = f[4], Mask = f[5], AxisThrottle = Num(f[6]), Cruise = Num(f[7]), Prec = Num(f[8]), Speed = Num(f[9]), Thrust = Num(f[10]) });
+                else if (f.Length >= 2 && f[0] == "P") bindings.Add("Control preset = " + f[1]);
+                else if (f.Length >= 11 && f[0] == "S") {
+                    var row = new LuaRow { Seq = Lng(f[1]), State = f[3], Mode = f[4], Mask = f[5], AxisThrottle = Num(f[6]), Cruise = Num(f[7]), Prec = Num(f[8]), Speed = Num(f[9]), Thrust = Num(f[10]) };
+                    double clock = Num(f[2]);
+                    if (Lng(f[1]) < 0 && flightStart >= 0 && !double.IsNaN(clock)) {
+                        if (double.IsNaN(clockStart)) clockStart = clock;
+                        row.Seq = -2 - lua.Count;
+                        seqTime[row.Seq] = flightStart + (long)((clock - clockStart) * 1000);
+                    }
+                    lua.Add(row);
+                }
             }
     }
 
@@ -284,6 +301,21 @@ static class DiagReport {
         if (!double.IsNaN(r.Thrust)) return r.Thrust * 100.0;      // the ship's real forward thrust, 0 to 1
         if (!double.IsNaN(r.Cruise)) return r.Cruise;              // the throttle the script saw, 0 to 100
         return r.Speed;
+    }
+
+    // The HOTAS block says which axis each flight control should use; compare it with what the running game reported.
+    static IEnumerable<string> HotasMismatches(string dir, List<string> bindings) {
+        string[] names = { "X Axis", "Y Axis", "Z Axis", "rX Axis", "rY Axis", "rZ Axis" };
+        string block = String.Join("\n", Lines(Path.Combine(dir, "settings", "control-table-hotas-block.txt")).ToArray());
+        var wrong = new List<string>();
+        foreach (Match m in Regex.Matches(block, @"\$Bind:\s*(JOY_\w+_AXIS)\s+\$Primary:\s+\$Controller:\s*CID_JOY\d\s+\$Flags:[^\n]*\n\s*\$Input:\s*(\d+)")) {
+            int input = (int)Lng(m.Groups[2].Value);
+            string reported = bindings.FirstOrDefault(b => b.StartsWith(m.Groups[1].Value + " = "));
+            if (input < 0 || input >= names.Length || reported == null) continue;
+            if (!reported.EndsWith(" " + names[input]))
+                wrong.Add(reported.Replace(" = ", " is on ") + " (HOTAS set " + names[input] + ")");
+        }
+        if (wrong.Count > 0) yield return "THE GAME IS NOT USING THE HOTAS BINDINGS: " + String.Join("; ", wrong.ToArray()) + ".";
     }
 
     // ---- the report ----
@@ -361,6 +393,7 @@ static class DiagReport {
             double s0 = shipAt(m.T - 2000), s1 = shipAt(m.T), s2 = shipAt(m.T + 2000);
             detail.AppendLine("    ship throttle: " + Fmt(s0) + "% before, " + Fmt(s1) + "% at the marker, " + Fmt(s2) + "% after");
         }
+        findings.AddRange(HotasMismatches(dir, bindings));
         if (movers.Count == 0 && devices.Count > 0) findings.Add("No axis moved by a useful amount during the session. Move the throttle lever through its whole range while flying.");
         if (findings.Count == 0) findings.Add("No problem was found automatically. Read the details below.");
 
@@ -487,6 +520,13 @@ static class DiagReport {
             if (ra.IndexOf("The throttle direction is right") < 0 || ra.IndexOf("GAVE LESS THROTTLE") >= 0) return false;
             if (rb.IndexOf("GAVE LESS THROTTLE") < 0 || rb.IndexOf("physical FORWARD is raw HIGH") < 0) return false;
             if (ra.IndexOf("physical FORWARD is raw LOW") < 0) return false;
+            // HOTAS asked for rX as yaw but the game reports Z (the gamepad layout), in a session with no sequence numbers.
+            Directory.CreateDirectory(Path.Combine(a, "settings"));
+            File.WriteAllText(Path.Combine(a, "settings", "control-table-hotas-block.txt"),
+                "    $Bind: JOY_HEADING_AXIS\r\n        $Primary:\r\n            $Controller: CID_JOY0\r\n            $Flags: AXIS, RELATIVE\r\n            $Input: 3\r\n");
+            File.WriteAllText(Path.Combine(a, "lua-001.csv"), Regex.Replace(File.ReadAllText(Path.Combine(a, "lua-001.csv")), @"(?m)^S\|\d+\|", "S|-1|") + "B|JOY_HEADING_AXIS|Device-1 Z Axis\r\n");
+            string rc = Build(a, "  none", "test");
+            if (rc.IndexOf("NOT USING THE HOTAS BINDINGS") < 0 || rc.IndexOf("ship throttle ?%") >= 0) return false;
             if (Sanitize(@"C:\Users\Someone\Documents\x ""Serial"": ""ABC123""").IndexOf("Someone") >= 0) return false;
             if (Sanitize("\"Serial\": \"ABC123\"").IndexOf("ABC123") >= 0) return false;
             string zip = Package(b, rb);

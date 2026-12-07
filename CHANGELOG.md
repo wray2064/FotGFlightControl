@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.1
+
+HOTAS hotfix (experimental, FotG 2 only).
+
+- **HOTAS game bindings now load.** With Flight Axes on any setting except "Game's saved setup", the game switched back to the gamepad layout, so throttle, pitch, the trigger and hats did not do what you had assigned. You do not need to apply your profile again for this.
+- **Unassigned flight axes stay idle.** An axis you had not assigned could still follow an unrelated control, such as pitch on a twist grip. Apply to pilot once more to get this; the Console now says which axes have nothing assigned.
+- **Diagnostic report.** It now says when the game is not using the HOTAS bindings, and shows the ship's throttle for joystick-only setups.
+
 ## 1.3.0
 
 One download again: the experimental HOTAS support is now part of Flight Control.
