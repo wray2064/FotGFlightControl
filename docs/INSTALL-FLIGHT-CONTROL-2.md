@@ -1,6 +1,6 @@
 # Install Flight Control on Fate of the Galaxy 2
 
-For Fate of the Galaxy 2.0.2 and 2.0.3.
+For Fate of the Galaxy 2.0.2, 2.0.3 and 2.0.4.
 
 1. Install FotG 2 with its SDL3 engine. Run it once, create a pilot, and exit.
 2. Extract the entire player ZIP. Close Hangar Bay and WheelBridge if upgrading.

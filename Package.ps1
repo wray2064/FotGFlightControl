@@ -10,7 +10,7 @@ $selfTest = Start-Process -FilePath (Join-Path $workspace 'console\ControllerSet
 if ($selfTest.ExitCode -ne 0) { throw "Console self-test failed with exit code $($selfTest.ExitCode)" }
 
 # Release version: change it here for each public release.
-$version = '1.3.1'
+$version = '1.3.2'
 $buildInfo = [IO.File]::ReadAllText((Join-Path $workspace 'setup\BuildInfo.cs'))
 if ($buildInfo -notmatch ('Version = "' + [regex]::Escape($version) + '"')) { throw "setup\BuildInfo.cs does not say version $version." }
 $name = 'FotG-Flight-Control-' + $version
@@ -42,7 +42,7 @@ Copy-Item -LiteralPath (Join-Path $workspace 'setup\HotasInput.cs') -Destination
 $setup = Join-Path $workspace 'console'
 $targetSetup = Join-Path $targetMod 'ControllerSetup'
 New-Item -ItemType Directory -Path $targetSetup -Force | Out-Null
-foreach ($item in @('ControllerSetup.exe', 'Build.ps1', 'BuildIcon.ps1', 'Help.html', 'About.html', 'README.md', 'LICENSE', 'NOTICE.md', 'ARTWORK-LICENSE.md')) {
+foreach ($item in @('ControllerSetup.exe', 'Build.ps1', 'BuildIcon.ps1', 'Help.html', 'About.html', 'HotasSheet.html', 'README.md', 'LICENSE', 'NOTICE.md', 'ARTWORK-LICENSE.md')) {
     Copy-Item -LiteralPath (Join-Path $setup $item) -Destination (Join-Path $targetSetup $item)
 }
 Copy-Item -LiteralPath (Join-Path $setup 'src') -Destination (Join-Path $targetSetup 'src') -Recurse
@@ -107,7 +107,7 @@ $manifest = [ordered]@{
         sha256 = $hash
         notes = "https://github.com/wray2064/FotGFlightControl/releases/tag/v$version"
     }
-    verifiedGameVersions = [ordered]@{ $version = @('1.1.3', '2.0.2', '2.0.3') }
+    verifiedGameVersions = [ordered]@{ $version = @('1.1.3', '2.0.2', '2.0.3', '2.0.4') }
 }
 [IO.File]::WriteAllText((Join-Path $dist 'update.json'), ($manifest | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
 Write-Host "Update manifest: $(Join-Path $dist 'update.json')"

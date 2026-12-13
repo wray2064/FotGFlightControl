@@ -113,12 +113,13 @@ partial class ControllerSetup {
   hotasCanvas.InputClicked+=HotasCanvasClicked;
   hotasCanvas.LayoutChanged+=delegate{SaveHotasWorkingProfile();};
   right.Controls.Add(hotasCanvas,0,1);
-  var tools=Grid(4,1);for(int i=0;i<4;i++)tools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,25));
+  var tools=Grid(5,1);for(int i=0;i<5;i++)tools.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,20));
   hotasArrange=ActionButton("Arrange preview",delegate{hotasCanvas.Arrange=!hotasCanvas.Arrange;hotasArrange.Text=hotasCanvas.Arrange?"Done arranging":"Arrange preview";TabLook(hotasArrange,hotasCanvas.Arrange);hotasCanvas.Invalidate();});
   tools.Controls.Add(hotasArrange,0,0);
   tools.Controls.Add(ActionButton("Background image…",delegate{ChooseHotasBackground();}),1,0);
   tools.Controls.Add(ActionButton("Reset layout",delegate{ResetHotasLayout();}),2,0);
   tools.Controls.Add(ActionButton("Control not listed?",delegate{StartProbe();}),3,0);
+  tools.Controls.Add(ActionButton("Print sheet",delegate{PrintHotasSheet();}),4,0);
   right.Controls.Add(tools,0,2);
   main.Controls.Add(right,1,0);
 
@@ -308,6 +309,45 @@ partial class ControllerSetup {
   var copy=ShareableCopy(hotasProfile);
   copy.Format=ProfileFormat;
   File.WriteAllText(file,new JavaScriptSerializer().Serialize(copy),new System.Text.UTF8Encoding(false));
+ }
+
+ // A printable page of the profile (like an edrefcard): a picture and a table per controller, opened in the browser.
+ // The page is a local file with the profile written into it; nothing is uploaded.
+ internal string BuildHotasSheet(HardwareProfile profile,string title) {
+  HardwareInspector.Validate(profile);
+  var copy=ShareableCopy(profile);
+  copy.Format=ProfileFormat;
+  string template=File.ReadAllText(ConsoleAsset.File("HotasSheet.html"),System.Text.Encoding.UTF8);
+  var json=new JavaScriptSerializer{MaxJsonLength=16777216};
+  string bs=((char)92).ToString();
+  Func<object,string> safe=o=>json.Serialize(o).Replace("<",bs+"u003c").Replace(((char)0x2028).ToString(),bs+"u2028").Replace(((char)0x2029).ToString(),bs+"u2029");
+  var catalog=new Dictionary<string,string>();
+  foreach(var row in HotasCatalog)catalog[row[2]]=row[0];
+  template=ReplaceMarker(template,"FC_PROFILE",safe(copy));
+  template=ReplaceMarker(template,"FC_META",safe(new Dictionary<string,string>{{"title",title}}));
+  template=ReplaceMarker(template,"FC_CATALOG",safe(catalog));
+  template=ReplaceMarker(template,"FC_VERSION",safe(BuildInfo.Version));
+  return template;
+ }
+
+ static string ReplaceMarker(string text,string name,string value) {
+  string open="/*"+name+"*/",close="/*END*/";
+  int a=text.IndexOf(open,StringComparison.Ordinal);
+  if(a<0)throw new InvalidDataException("The sheet template is damaged ("+name+").");
+  int b=text.IndexOf(close,a,StringComparison.Ordinal);
+  if(b<0)throw new InvalidDataException("The sheet template is damaged ("+name+").");
+  return text.Substring(0,a)+value+text.Substring(b+close.Length);
+ }
+
+ void PrintHotasSheet() {
+  if(hotasProfile==null)throw new InvalidOperationException("Scan your controllers first.");
+  string dir=Path.Combine(Path.GetTempPath(),"FlightControlSheets");
+  Directory.CreateDirectory(dir);
+  string file=Path.Combine(dir,"hotas-sheet.html");
+  File.WriteAllText(file,BuildHotasSheet(hotasProfile,"My HOTAS setup"),new System.Text.UTF8Encoding(false));
+  System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file){UseShellExecute=true});
+  hotasNotice="Your sheet opened in the browser. Use Print or save as PDF there.";
+  RefreshHotasStatus();
  }
 
  void BackUpHotasWorkingProfile() {

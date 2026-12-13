@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.2
+
+- **Fate of the Galaxy 2.0.4.** The game updated and Setup refused it. Setup now installs on 2.0.2, 2.0.3 and 2.0.4.
+- **Link guns on a HOTAS.** The game's "link guns" (the E key in the tutorial) and "link missiles" actions were listed as "Cycle primary firing rate" and "Cycle secondary firing rate", so nobody could find them. They are now named **Link guns** and **Link missiles**, still under Weapons. Saved profiles keep working.
+- **Print your HOTAS setup.** The HOTAS page has a **Print sheet** button: it opens a one-page sheet for each controller (a picture of its axes, hats and buttons, and a table of what each one does) in your browser, ready to print or save as PDF. Nothing is uploaded.
+- **Shared profiles.** manictrashpanda.dev now has a page where pilots can share a `.fchotas` profile and download or print other people's.
+
 ## 1.3.1
 
 HOTAS hotfix (experimental, FotG 2 only).

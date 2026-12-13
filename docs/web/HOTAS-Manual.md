@@ -6,7 +6,7 @@ Fly Fate of the Galaxy 2 with a joystick, throttle and pedals, and keep Flight C
 
 ## 1. What you need
 
-- Fate of the Galaxy **2.0.2 or 2.0.3**, with **Flight Control 1.3.0 or later** installed (MyMod) and **HOTAS (experimental)** ticked in Setup. Fate of the Galaxy 1.1.x (classic) does not support HOTAS yet.
+- Fate of the Galaxy **2.0.2, 2.0.3 or 2.0.4**, with **Flight Control 1.3.0 or later** installed (MyMod) and **HOTAS (experimental)** ticked in Setup. Fate of the Galaxy 1.1.x (classic) does not support HOTAS yet.
 - Windows 64-bit.
 - **Controls: Advanced.** HOTAS is an advanced feature, so its tab is greyed out and cannot be clicked until the Controls switch is set to Advanced.
 - Any joystick, throttle, pedals or button box that the game's own engine can see. If the game cannot see a control, neither can Flight Control (see section 10).
@@ -146,6 +146,8 @@ Applying only Flight Control actions never touches the pilot's preset, the contr
 ## 12. Sharing profiles
 
 - **Save profile** writes a `.fchotas` file. It contains your assignments, device names and layout. It does not contain device serial numbers or any picture path.
+- **Print sheet** opens a printable one-page sheet for each of your controllers in your browser: a picture of its axes, hats and buttons with what each does, and a table beneath. Use your browser's Print or Save as PDF. The sheet is built on your PC and nothing is uploaded. Click the title to rename it before printing.
+- **Share a profile.** On the [shared profiles page](/games/FotGFlightControl/hotas/profiles/) you can upload a saved `.fchotas` file for other pilots, and download or print theirs. Only your assignments and layout are kept; serial numbers and picture paths are removed. You can remove your upload from the same browser later.
 - **Open profile** loads one. Anything personal is stripped, the file is checked, and your own profile is kept as a backup first.
 - A shared profile matches your hardware by device model. For a different model, right-click a device button along the top and choose one of your own devices to use in its place.
 - Wheel layouts, macros and button actions live in the **Profiles** tab and are shared separately. A HOTAS setup that relies on a button's quick-press action needs that profile too.

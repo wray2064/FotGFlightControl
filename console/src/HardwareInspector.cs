@@ -227,6 +227,12 @@ static class HardwareInspector {
      throw new InvalidDataException("The hardware profile contains an invalid or duplicate input.");
   }
   if(value.AxisMode!=null&&value.AxisMode!="Game"&&value.AxisMode!="Precision")throw new InvalidDataException("The hardware profile has an unknown axis mode.");
+  if(value.FlightButtons!=null)
+   foreach(var rename in ControllerSetup.HotasRenamedActions)
+    if(value.FlightButtons.ContainsKey(rename.Key)&&!value.FlightButtons.ContainsKey(rename.Value)){
+     value.FlightButtons[rename.Value]=value.FlightButtons[rename.Key];
+     value.FlightButtons.Remove(rename.Key);
+    }
   HotasModel.ValidateBindings(value);
   ValidateLayouts(value);
  }

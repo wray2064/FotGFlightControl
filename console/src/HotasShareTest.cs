@@ -53,6 +53,16 @@ partial class ControllerSetup {
    if(!text.Contains("\"Format\":\"FlightControlHotas\""))return "FAIL: the shared file carries no format marker";
    if(text.Length>20000)return "FAIL: the shared file is unexpectedly large ("+text.Length+")";
    if(profile.Devices[0].Serial!="SN-A-0042"||profile.Layouts[0].BackgroundImage==null)return "FAIL: saving changed the player's own profile";
+   // The printable sheet carries the setup, none of the personal details, and a hostile device name cannot close the script.
+   string deviceName=profile.Devices[0].Name;
+   profile.Devices[0].Name="</script><img src=x onerror=alert(1)>";
+   string sheet=a.BuildHotasSheet(profile,"Test sheet");
+   profile.Devices[0].Name=deviceName;
+   if(sheet.Contains("SN-A-0042")||sheet.Contains("Pictures")||sheet.Contains("/*FC_"))return "FAIL: the sheet carries personal details or an unfilled marker";
+   if(!sheet.Contains("Fire primary")||!sheet.Contains("Test sheet"))return "FAIL: the sheet is missing the setup";
+   if(sheet.Contains("</script><img"))return "FAIL: a device name can break out of the sheet's script";
+   int scripts=0,pos=0;while((pos=sheet.IndexOf("</script>",pos,StringComparison.Ordinal))>=0){scripts++;pos+=9;}
+   if(scripts!=1)return "FAIL: the sheet has "+scripts+" script endings";
    a.Close();
   }
 

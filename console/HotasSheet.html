@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flight Control HOTAS sheet</title>
+<style>
+:root{--ink:#14181f;--soft:#566070;--line:#c9d0da;--paper:#fff;--bg:#eef1f5;--accent:#0a6b78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",system-ui,sans-serif}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;max-width:1120px;margin:0 auto;padding:14px 18px}
+.bar p{margin:0;color:var(--soft);font-size:13px}
+button,.file{font:inherit;border:1px solid var(--accent);background:var(--accent);color:#fff;padding:7px 14px;border-radius:6px;cursor:pointer}
+.file{background:#fff;color:var(--accent)}
+.file input{display:none}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+.sheet{max-width:1120px;margin:0 auto 24px;background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:22px 26px}
+.sheet h1{margin:0;font-size:26px;line-height:1.2}
+.sheet h1[contenteditable]{outline:none;border-bottom:1px dashed transparent}
+.sheet h1[contenteditable]:hover,.sheet h1[contenteditable]:focus{border-bottom-color:var(--accent)}
+.meta{margin:4px 0 0;color:var(--soft);font-size:13px}
+h2{font-size:18px;margin:0 0 6px}
+h2 small{font-weight:400;color:var(--soft);font-size:13px;margin-left:8px}
+.device{margin-top:18px;padding-top:14px;border-top:2px solid var(--ink)}
+svg.diagram{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:4px;background:#fafbfc;margin:8px 0 12px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:4px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--soft)}
+td.sw{width:14px;padding-right:0}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;vertical-align:-1px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:var(--soft);margin:6px 0 0}
+.note{margin:10px 0 0;padding:8px 10px;border-left:3px solid #d99a00;background:#fff8e6;font-size:13px}
+.empty{padding:40px;text-align:center;color:var(--soft)}
+.drop{border:2px dashed var(--line);border-radius:8px;padding:34px;margin:8px 0}
+footer{margin-top:16px;padding-top:8px;border-top:1px solid var(--line);color:var(--soft);font-size:12px}
+.err{color:#b3261e;font-weight:600}
+@media print{
+ @page{size:A4 landscape;margin:9mm}
+ body{background:#fff;font-size:12px}
+ .bar,.mtp-bar,.mtp-footer{display:none !important}
+ .sheet{border:0;border-radius:0;padding:0;margin:0;max-width:none}
+ .device{page-break-before:always;margin-top:0;border-top:0;padding-top:0}
+ .device:first-of-type{page-break-before:auto}
+ svg.diagram{margin:4px 0 6px}
+ *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ tr{break-inside:avoid}
+ .sheet h1[contenteditable]{border-bottom:0}
+}
+</style>
+</head>
+<body>
+<div class="bar">
+ <p id="hint">A printable summary of a Flight Control HOTAS profile. Everything stays in this page.</p>
+ <div class="actions">
+  <label class="file">Open a profile…<input id="pick" type="file" accept=".fchotas,.json,application/json"></label>
+  <button id="print" type="button" hidden>Print or save as PDF</button>
+ </div>
+</div>
+<div class="sheet" id="sheet"><div class="empty drop" id="drop">Open a <code>.fchotas</code> profile, or drop it here, to see its sheet.</div></div>
+<script>
+// A profile can come from anyone, so every value below is shown as text (textContent, SVG text nodes), never as markup.
+const EMBEDDED = /*FC_PROFILE*/null/*END*/;
+const EMBEDDED_META = /*FC_META*/null/*END*/;
+const VERSION = /*FC_VERSION*/"1.3.2"/*END*/;
+const CATEGORY = /*FC_CATALOG*/{}/*END*/;
+const RENAMED = {"Cycle primary firing rate":"Link guns (cycle primary firing rate)","Cycle secondary firing rate":"Link missiles (cycle secondary firing rate)"};
+const VIRTUAL = {"Wheel step clockwise":"Wheel: step clockwise","Wheel step counter-clockwise":"Wheel: step anticlockwise","Wheel select":"Wheel: select","Wheel cancel":"Wheel: cancel","Dpad up":"Wheel: D-pad up","Dpad down":"Wheel: D-pad down (squad)","Dpad left":"Wheel: D-pad left","Dpad right":"Wheel: D-pad right (macros)","A":"Select / confirm (A)","B":"Cancel / back (B)","X":"X button action","Y":"Y button action","LB":"Left bumper action","RB":"Right bumper action","L3":"Left stick click (L3)","R3":"Right stick click (R3)","Start":"Menu / pause (Start)","Back":"View (Back)","Left trigger":"Left trigger (secondary fire)","Right trigger":"Right trigger (primary fire)","Left stick X":"Left stick X (roll)","Left stick Y":"Left stick Y (throttle)","Right stick X":"Right stick X (yaw / wheel aim)","Right stick Y":"Right stick Y (pitch / wheel aim)"};
+const AXIS_ACTIONS = ["Pitch","Yaw","Roll","Absolute throttle","Relative throttle"];
+const COLORS = {"Flight axis":"#1b5fc1","Weapons":"#c8381c","Targeting":"#c27200","Throttle and thrust":"#238a3a","Energy and shields":"#7b3fc0","Views":"#5b6475","Squad and mission":"#8a5a2b","Other":"#5b6475","Flight Control":"#0a7a86"};
+const SVGNS = "http://www.w3.org/2000/svg";
+const $ = (id) => document.getElementById(id);
+
+function el(tag, attrs, text) {
+  const node = document.createElement(tag);
+  for (const k in attrs || {}) node.setAttribute(k, attrs[k]);
+  if (text != null) node.textContent = text;
+  return node;
+}
+function sv(tag, attrs, text) {
+  const node = document.createElementNS(SVGNS, tag);
+  for (const k in attrs || {}) node.setAttribute(k, attrs[k]);
+  if (text != null) node.textContent = text;
+  return node;
+}
+const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : (d || 0); };
+const str = (v, max) => String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, max || 120);
+const clip = (text, n) => text.length <= n ? text : text.slice(0, Math.max(1, n - 1)) + "…";
+const dirName = (d) => [[1, "up"], [2, "right"], [4, "down"], [8, "left"]].filter(p => d & p[0]).map(p => p[1]).join("-");
+
+// ---- reading a profile ----
+function normalise(profile) {
+  if (!profile || typeof profile !== "object" || !Array.isArray(profile.Devices) || profile.Devices.length === 0 || profile.Devices.length > 16)
+    throw new Error("That is not a Flight Control HOTAS profile.");
+  if (profile.Format != null && profile.Format !== "FlightControlHotas") throw new Error("That file is not a Flight Control HOTAS profile.");
+  const out = { mode: profile.AxisMode === "Precision" ? "Precision" : "Game", devices: [], rows: [], layouts: {} };
+  profile.Devices.forEach((d) => out.devices.push({
+    name: str(d && d.Name, 80) || "Unnamed device",
+    inputs: Array.isArray(d && d.Inputs) ? d.Inputs.slice(0, 1024).map(i => ({ kind: i && i.Kind, index: num(i && i.Index) })).filter(i => ["Axis", "Button", "Hat"].includes(i.kind)) : []
+  }));
+  const add = (group, dict, defaultKind) => {
+    if (!dict || typeof dict !== "object") return;
+    Object.keys(dict).forEach((name) => {
+      const b = dict[name]; if (!b || typeof b !== "object") return;
+      const device = num(b.DeviceIndex, -1); if (device < 0 || device >= out.devices.length) return;
+      const kind = b.Kind || defaultKind;
+      const shown = group === "Flight Control" ? (VIRTUAL[name] || str(name, 60)) : (RENAMED[name] || str(name, 80));
+      const category = group === "Flight axis" ? "Flight axis" : group === "Flight Control" ? "Flight Control" : (CATEGORY[shown] || "Other");
+      out.rows.push({ group, category, name: shown, device, kind, index: num(b.InputIndex != null ? b.InputIndex : b.AxisIndex), direction: num(b.Direction), invert: !!b.Invert, shape: b.Shape && typeof b.Shape === "object" ? b.Shape : null });
+    });
+  };
+  add("Flight axis", profile.FlightAxes, "Axis");
+  add("Game", profile.FlightButtons, "Button");
+  add("Flight Control", profile.Virtual, "Button");
+  (Array.isArray(profile.Layouts) ? profile.Layouts : []).forEach((l) => {
+    const device = num(l && l.DeviceIndex, -1);
+    if (device >= 0 && device < out.devices.length && Array.isArray(l.Widgets)) out.layouts[device] = l.Widgets.slice(0, 1100).map(w => ({ kind: w.Kind, index: num(w.Index), x: num(w.X), y: num(w.Y), w: num(w.Width), h: num(w.Height) }));
+  });
+  return out;
+}
+function inputText(r) {
+  const n = r.index + 1;
+  if (r.kind === "Hat") return "Hat " + n + " " + dirName(r.direction);
+  if (r.kind === "AxisButton") return "Axis " + n + (r.direction < 0 ? " low side" : " high side");
+  if (r.kind === "Axis") return "Axis " + n + (r.direction > 0 ? " high side" : r.direction < 0 ? " low side" : "");
+  return "Button " + n;
+}
+const inputKind = (r) => r.kind === "Hat" ? "Hat" : r.kind === "Button" ? "Button" : "Axis";
+function shapeText(r) {
+  const parts = [];
+  if (r.invert) parts.push("inverted");
+  const s = r.shape;
+  if (s) {
+    if (s.Deadzone != null) parts.push("dead zone " + Math.round(num(s.Deadzone) * 100) + "%");
+    if (num(s.Curve)) parts.push("curve " + (num(s.Curve) > 0 ? "+" : "") + num(s.Curve).toFixed(2));
+    if (s.Saturation != null && num(s.Saturation) < 1) parts.push("full at " + Math.round(num(s.Saturation) * 100) + "%");
+  }
+  return parts.join(", ");
+}
+
+// ---- the picture of one device ----
+const W = 1000, H = 560;
+function autoLayout(inputs) {
+  const result = {};
+  const axes = inputs.filter(i => i.kind === "Axis"), hats = inputs.filter(i => i.kind === "Hat"), buttons = inputs.filter(i => i.kind === "Button");
+  const pitch = Math.min(0.115, 0.86 / Math.max(axes.length, 1)), barH = pitch * 0.6;
+  axes.forEach((a, i) => result["Axis:" + a.index] = [0.03, 0.06 + i * pitch, 0.27, barH]);
+  const dial = Math.min(0.19 * W, 0.30 * H);
+  hats.forEach((h, i) => result["Hat:" + h.index] = [0.36 + i * (dial / W + 0.025), 0.06, dial / W, dial / H]);
+  const n = buttons.length;
+  if (n > 0) {
+    const side = axes.length > 0, ax = side ? 0.36 : 0.03, ay = hats.length ? 0.06 + dial / H + 0.06 : 0.07, aw = side ? 0.61 : 0.94, ah = 0.93 - ay;
+    const cols = Math.max(1, Math.ceil(Math.sqrt(n * (aw * W) / (ah * H)))), rows = Math.ceil(n / cols);
+    const cell = Math.min(Math.min(aw * W / cols, ah * H / rows), 0.2 * Math.min(W, H));
+    buttons.forEach((b, i) => result["Button:" + b.index] = [ax + (i % cols) * cell / W, ay + Math.floor(i / cols) * cell / H, cell * 0.86 / W, cell * 0.86 / H]);
+  }
+  return result;
+}
+function drawDevice(model, d) {
+  const dev = model.devices[d];
+  const svg = sv("svg", { viewBox: "0 0 " + W + " " + H, class: "diagram", role: "img", "aria-label": "Controls of " + dev.name });
+  const saved = {};
+  (model.layouts[d] || []).forEach(w => saved[w.kind + ":" + w.index] = [w.x, w.y, w.w, w.h]);
+  const auto = autoLayout(dev.inputs);
+  const rows = model.rows.filter(r => r.device === d);
+  const byKey = {};
+  rows.forEach(r => { const k = inputKind(r) + ":" + r.index + (r.kind === "Hat" ? ":" + r.direction : ""); (byKey[k] = byKey[k] || []).push(r); });
+  const labelOf = (list) => list.map(r => r.name).join(" / ");
+  const colorOf = (list) => COLORS[list[0].category] || COLORS.Other;
+  dev.inputs.forEach((input) => {
+    const key = input.kind + ":" + input.index, rect = saved[key] || auto[key]; if (!rect) return;
+    const x = rect[0] * W, y = rect[1] * H, w = rect[2] * W, h = rect[3] * H;
+    if (input.kind === "Axis") {
+      const list = byKey[key] || [];
+      svg.appendChild(sv("rect", { x, y, width: w, height: h, fill: "#eef1f5", stroke: list.length ? colorOf(list) : "#9aa3b2", "stroke-width": list.length ? 2.2 : 1 }));
+      svg.appendChild(sv("text", { x: x + 6, y: y + h / 2 + 4, "font-size": 12, "font-weight": 700, fill: "#14181f" }, "AXIS " + (input.index + 1)));
+      if (list.length) svg.appendChild(sv("text", { x, y: y + h + 13, "font-size": 11, fill: colorOf(list), "font-weight": 600 }, clip(labelOf(list), Math.max(8, Math.floor(w / 6)))));
+    } else if (input.kind === "Button") {
+      const list = byKey[key] || [], d2 = Math.min(w, h), cx = x + w / 2, cy = y + h / 2 - (list.length ? 4 : 0);
+      svg.appendChild(sv("circle", { cx, cy, r: d2 / 2, fill: list.length ? colorOf(list) : "#fff", stroke: list.length ? colorOf(list) : "#9aa3b2", "stroke-width": 1.5, opacity: list.length ? 1 : 0.85 }));
+      if (d2 >= 14) svg.appendChild(sv("text", { x: cx, y: cy + 4, "text-anchor": "middle", "font-size": Math.max(8, Math.min(13, d2 * 0.42)), "font-weight": 700, fill: list.length ? "#fff" : "#5b6475" }, String(input.index + 1)));
+      if (list.length) svg.appendChild(sv("text", { x: cx, y: cy + d2 / 2 + 12, "text-anchor": "middle", "font-size": 10.5, fill: colorOf(list), "font-weight": 600 }, clip(labelOf(list), Math.max(7, Math.floor(w / 5.6)))));
+    } else {
+      const d2 = Math.min(w, h), cx = x + w / 2, cy = y + h / 2, reach = d2 * 0.34;
+      svg.appendChild(sv("circle", { cx, cy, r: d2 / 2, fill: "#fff", stroke: "#9aa3b2", "stroke-width": 1.5 }));
+      svg.appendChild(sv("text", { x: cx, y: cy + 4, "text-anchor": "middle", "font-size": 11, "font-weight": 700, fill: "#5b6475" }, "HAT " + (input.index + 1)));
+      [[1, 0, -1, "↑", "middle"], [2, 1, 0, "→", "start"], [4, 0, 1, "↓", "middle"], [8, -1, 0, "←", "end"]].forEach((p) => {
+        const list = byKey["Hat:" + input.index + ":" + p[0]] || [];
+        svg.appendChild(sv("text", { x: cx + p[1] * reach, y: cy + p[2] * reach + 5, "text-anchor": "middle", "font-size": 14, fill: list.length ? colorOf(list) : "#9aa3b2", "font-weight": 700 }, p[3]));
+        if (list.length) {
+          const lx = cx + p[1] * (d2 / 2 + 5), ly = cy + p[2] * (d2 / 2 + 13) + (p[2] === 0 ? 4 : 0);
+          svg.appendChild(sv("text", { x: lx, y: ly, "text-anchor": p[4], "font-size": 10.5, fill: colorOf(list), "font-weight": 600 }, clip(labelOf(list), 18)));
+        }
+      });
+    }
+  });
+  return svg;
+}
+
+// ---- the page ----
+function legend(model) {
+  const used = {};
+  model.rows.forEach(r => used[r.category] = true);
+  const box = el("div", { class: "legend" });
+  Object.keys(COLORS).forEach((c) => {
+    if (!used[c]) return;
+    const item = el("span");
+    const dot = el("span", { class: "dot" }); dot.style.background = COLORS[c];
+    item.appendChild(dot); item.appendChild(document.createTextNode(" " + c));
+    box.appendChild(item);
+  });
+  return box;
+}
+function table(rows) {
+  const t = el("table"), head = el("tr");
+  ["", "Control", "Action", "Notes"].forEach(h => head.appendChild(el("th", {}, h)));
+  t.appendChild(head);
+  rows.forEach((r) => {
+    const tr = el("tr"), swatch = el("td", { class: "sw" }), dot = el("span", { class: "dot" });
+    dot.style.background = COLORS[r.category] || COLORS.Other; swatch.appendChild(dot);
+    tr.appendChild(swatch); tr.appendChild(el("td", {}, inputText(r)));
+    tr.appendChild(el("td", {}, r.name));
+    tr.appendChild(el("td", {}, (r.group === "Flight Control" ? "Flight Control" : r.group === "Game" ? "" : "") + (shapeText(r) ? (r.group === "Flight Control" ? " · " : "") + shapeText(r) : "")));
+    t.appendChild(tr);
+  });
+  return t;
+}
+const order = (a, b) => ({ Axis: 0, Hat: 1, Button: 2 }[inputKind(a)] - { Axis: 0, Hat: 1, Button: 2 }[inputKind(b)]) || a.index - b.index || a.direction - b.direction;
+
+function render(model, meta) {
+  const sheet = $("sheet");
+  sheet.textContent = "";
+  const h1 = el("h1", { contenteditable: "plaintext-only", spellcheck: "false", title: "Click to rename before you print" }, str(meta && meta.title, 80) || "My HOTAS setup");
+  sheet.appendChild(h1);
+  const when = new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+  const author = meta && meta.author ? " · by " + str(meta.author, 40) : "";
+  sheet.appendChild(el("p", { class: "meta" }, "Fate of the Galaxy 2 · Flight Control " + VERSION + " · " + model.devices.length + (model.devices.length === 1 ? " device" : " devices") + author + " · " + when));
+  sheet.appendChild(legend(model));
+  if (model.mode === "Precision") sheet.appendChild(el("p", { class: "note" }, "Flight axes use Precision mode: Flight Control shapes them (dead zone, curve) before the game sees them."));
+  const sorted = model.rows.slice().sort(order);
+  model.devices.forEach((dev, d) => {
+    const section = el("section", { class: "device" });
+    section.appendChild(el("h2", {}, dev.name));
+    section.lastChild.appendChild(el("small", {}, "Device " + (d + 1) + " of " + model.devices.length + " · " + sorted.filter(r => r.device === d).length + " assigned"));
+    section.appendChild(drawDevice(model, d));
+    const mine = sorted.filter(r => r.device === d);
+    if (mine.length) section.appendChild(table(mine)); else section.appendChild(el("p", { class: "meta" }, "Nothing is assigned on this device."));
+    sheet.appendChild(section);
+  });
+  sheet.appendChild(el("footer", {}, "Made with Flight Control (manictrashpanda.dev/games/FotGFlightControl). Unofficial fan tool; not affiliated with the Fate of the Galaxy team."));
+  $("print").hidden = false;
+  document.title = (str(meta && meta.title, 80) || "HOTAS sheet") + " – Flight Control";
+}
+function show(profile, meta) {
+  try { render(normalise(profile), meta); }
+  catch (e) { const s = $("sheet"); s.textContent = ""; s.appendChild(el("p", { class: "empty err" }, e.message || "That file could not be read.")); $("print").hidden = true; }
+}
+function readFile(file) {
+  if (!file) return;
+  if (file.size > 2 * 1024 * 1024) { show(null); return; }
+  const reader = new FileReader();
+  reader.onload = () => { let data = null; try { data = JSON.parse(String(reader.result).replace(/^﻿/, "")); } catch (e) { } show(data, { title: file.name.replace(/\.(fchotas|json)$/i, "") }); };
+  reader.readAsText(file);
+}
+$("pick").addEventListener("change", (e) => readFile(e.target.files[0]));
+$("print").addEventListener("click", () => window.print());
+document.addEventListener("dragover", (e) => e.preventDefault());
+document.addEventListener("drop", (e) => { e.preventDefault(); if (e.dataTransfer.files[0]) readFile(e.dataTransfer.files[0]); });
+
+(async function start() {
+  if (EMBEDDED) { show(EMBEDDED, EMBEDDED_META); return; }
+  const id = new URLSearchParams(location.search).get("id");
+  if (id && /^[a-z0-9]{6,32}$/.test(id)) {
+    try {
+      const res = await fetch("/api/fc/profiles/" + id, { headers: { accept: "application/json" } });
+      if (!res.ok) throw new Error("That shared profile was not found.");
+      const body = await res.json();
+      show(body.profile, { title: body.title, author: body.author });
+    } catch (e) { const s = $("sheet"); s.textContent = ""; s.appendChild(el("p", { class: "empty err" }, e.message || "Could not load that profile.")); }
+  }
+})();
+</script>
+</body>
+</html>

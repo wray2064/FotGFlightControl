@@ -114,7 +114,7 @@ static class HotasOption {
 }
 
 static class FotG2 {
-    internal static readonly string[] Supported = { "2.0.3", "2.0.2" };   // newest first
+    internal static readonly string[] Supported = { "2.0.4", "2.0.3", "2.0.2" };   // newest first
 
     internal static bool IsFotG2(string version) { return version != null && version.StartsWith("2.", StringComparison.Ordinal); }
     internal static string Folder(string root, string version) { return Path.Combine(GameLayout.Library(root), "FotG_2", "FotG_2-" + version); }

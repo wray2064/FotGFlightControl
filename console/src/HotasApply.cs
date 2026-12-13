@@ -15,8 +15,8 @@ partial class ControllerSetup {
  static readonly string[][] HotasCatalog={
   new[]{"Weapons","Fire primary","FIRE_PRIMARY"},new[]{"Weapons","Fire secondary","FIRE_SECONDARY"},
   new[]{"Weapons","Cycle primary weapon","CYCLE_NEXT_PRIMARY"},new[]{"Weapons","Cycle primary backward","CYCLE_PREV_PRIMARY"},
-  new[]{"Weapons","Cycle secondary weapon","CYCLE_SECONDARY"},new[]{"Weapons","Cycle primary firing rate","CYCLE_PRIMARY_WEAPON_SEQUENCE"},
-  new[]{"Weapons","Cycle secondary firing rate","CYCLE_NUM_MISSLES"},new[]{"Weapons","Launch countermeasure","LAUNCH_COUNTERMEASURE"},
+  new[]{"Weapons","Cycle secondary weapon","CYCLE_SECONDARY"},new[]{"Weapons","Link guns (cycle primary firing rate)","CYCLE_PRIMARY_WEAPON_SEQUENCE"},
+  new[]{"Weapons","Link missiles (cycle secondary firing rate)","CYCLE_NUM_MISSLES"},new[]{"Weapons","Launch countermeasure","LAUNCH_COUNTERMEASURE"},
   new[]{"Targeting","Target next ship","TARGET_NEXT"},new[]{"Targeting","Target previous ship","TARGET_PREV"},
   new[]{"Targeting","Target closest hostile","TARGET_NEXT_CLOSEST_HOSTILE"},new[]{"Targeting","Target previous hostile","TARGET_PREV_CLOSEST_HOSTILE"},
   new[]{"Targeting","Target closest friendly","TARGET_NEXT_CLOSEST_FRIENDLY"},new[]{"Targeting","Target ship in reticle","TARGET_SHIP_IN_RETICLE"},
@@ -49,6 +49,12 @@ partial class ControllerSetup {
   new[]{"Squad and mission","Show nav map","SHOW_NAVMAP"},new[]{"Squad and mission","Toggle autopilot","AUTO_PILOT_TOGGLE"},
   new[]{"Squad and mission","Cycle nav points","NAV_CYCLE"},new[]{"Squad and mission","Enter subspace","END_MISSION"},
   new[]{"Squad and mission","Toggle HUD","TOGGLE_HUD"}
+ };
+
+ // Names a profile saved by an earlier version may use for an action that has since been renamed.
+ internal static readonly Dictionary<string,string> HotasRenamedActions=new Dictionary<string,string>{
+  {"Cycle primary firing rate","Link guns (cycle primary firing rate)"},
+  {"Cycle secondary firing rate","Link missiles (cycle secondary firing rate)"}
  };
 
  internal static readonly Dictionary<string,string> HotasButtonActions=
@@ -184,6 +190,10 @@ partial class ControllerSetup {
   var pedals=new HardwareDevice{Name="Pedals",Guid=new string('B',32),Inputs=new List<HardwareInput>{
    new HardwareInput{Kind="Axis",Index=0},new HardwareInput{Kind="Axis",Index=1},new HardwareInput{Kind="Button",Index=0}}};
   var button=new FlightAxisBinding{DeviceIndex=0,InputIndex=3};
+  var old=new HardwareProfile{SchemaVersion=HardwareInspector.CurrentSchema,Backend="SDL3",Devices=new List<HardwareDevice>{stick},
+   FlightButtons=new Dictionary<string,FlightAxisBinding>{{"Cycle primary firing rate",new FlightAxisBinding{DeviceIndex=0,InputIndex=5}}}};
+  HardwareInspector.Validate(old);                                                      // an older profile keeps working under the new name
+  if(!old.FlightButtons.ContainsKey("Link guns (cycle primary firing rate)")||old.FlightButtons.ContainsKey("Cycle primary firing rate"))return false;
   var profile=new HardwareProfile{SchemaVersion=HardwareInspector.CurrentSchema,Backend="SDL3",
    Devices=new List<HardwareDevice>{stick,pedals},
    FlightButtons=new Dictionary<string,FlightAxisBinding>{{"Fire primary",button},{"Fire secondary",new FlightAxisBinding{DeviceIndex=0,InputIndex=3}}},

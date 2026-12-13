@@ -269,7 +269,7 @@ static class Installer {
         string data = Path.Combine(source, "data");
         foreach (string file in Directory.GetFiles(data, "*", SearchOption.AllDirectories))
             files.Add(Path.Combine(core, "data", file.Substring(data.Length + 1)), file);
-        foreach (string file in new[] { "ControllerSetup.exe", "Help.html", "About.html", @"Assets\FlightControl.ico", @"Assets\FlightControl.png" })
+        foreach (string file in new[] { "ControllerSetup.exe", "Help.html", "About.html", "HotasSheet.html", @"Assets\FlightControl.ico", @"Assets\FlightControl.png" })
             files.Add(Path.Combine(support, file), Path.Combine(source, "ControllerSetup", file));
         string helpArt = Path.Combine(source, "ControllerSetup", "Assets", "help");
         if (Directory.Exists(helpArt))
