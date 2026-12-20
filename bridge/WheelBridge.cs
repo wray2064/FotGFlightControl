@@ -316,7 +316,7 @@ sealed class Bridge : ApplicationContext {
 
     // ---- diagnostic mode (WheelBridge.exe --diagnose): record, then build one ZIP for the developer ----
     DiagRecorder diag;
-    string diagWheelRoot, diagEngine;
+    string diagWheelRoot, diagEngine, launchRelease, unusedNewer;
     bool diagMyMod;
     long diagLimitMs;
     void StartDiagnostics(bool myMod, string wheelRoot, int seconds) {
@@ -359,7 +359,7 @@ sealed class Bridge : ApplicationContext {
             string config = Path.Combine(diagWheelRoot, "data", "tables", "lua", "zz_fotg_wheel_config-sct.lua");
             string settings = DiagReport.CollectSettings(dir, root, Path.Combine(preferences, "data"), table, config);
             string environment = "Flight Control " + BuildInfo.Version + " (" + (diagMyMod ? "Fate of the Galaxy 2 / MyMod" : "classic") + ")\r\n"
-                + "Game: " + (diagMyMod ? (FotG2.Newest(root) ?? "?") : (GameVersion(root) ?? "?")) + ", engine " + diagEngine + "\r\nWindows: " + WindowsName() + "\r\n"
+                + "Game: " + (diagMyMod ? (launchRelease ?? FotG2.Launchable(root, out unusedNewer) ?? FotG2.Newest(root) ?? "?") : (GameVersion(root) ?? "?")) + ", engine " + diagEngine + "\r\nWindows: " + WindowsName() + "\r\n"
                 + "Recorded: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm");
             string zip = DiagReport.Package(dir, DiagReport.Build(dir, settings, environment));
             if (diagLimitMs > 0) { File.WriteAllText(Path.Combine(dir, "..", "last-report.txt"), zip); return; }   // test runs: no windows
@@ -438,16 +438,29 @@ sealed class Bridge : ApplicationContext {
         info.Arguments = "-mod \"" + paths + "\"" + EngineFlags(vrMode);
         game = Process.Start(info);
     }
+    internal sealed class LaunchDeclined : Exception { }
     void LaunchMyMod() {
         string library = GameLayout.Library(root);
         const string wheel = @"FotG_2\MyMod-1.0.0\core";
-        string release = FotG2.Newest(root);   // whatever the game has updated itself to
-        if (release == null) throw new FileNotFoundException("No Fate of the Galaxy 2 release was found. Install or repair it in Knossos.");
+        // The newest installed release Flight Control is validated with. A newer one (the game updated itself) is not started
+        // unchecked: the player is told and chooses.
+        string newer;
+        string release = FotG2.Launchable(root, out newer);
+        if (release == null) {
+            string any = FotG2.Newest(root);
+            throw new FileNotFoundException(any == null ? "No Fate of the Galaxy 2 release was found. Install or repair it in Knossos."
+                : "Fate of the Galaxy " + any + " is installed, but this Flight Control (" + BuildInfo.Version + ") is validated only with " + FotG2.SupportedText() + ". Check for a newer Flight Control, or run Setup and use its version override.");
+        }
+        if (newer != null && MessageBox.Show("Fate of the Galaxy " + newer + " is installed, but this Flight Control (" + BuildInfo.Version + ") is validated only with " + FotG2.SupportedText()
+            + ".\r\n\r\nStart Fate of the Galaxy " + release + " instead? (Check for a newer Flight Control, or run Setup and use its version override, to use " + newer + ".)",
+            "Hangar Bay", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) throw new LaunchDeclined();
+        launchRelease = release;
         string basePath = Path.Combine("FotG_2", "FotG_2-" + release);
         if (!File.Exists(Path.Combine(library, wheel, @"data\tables\lua\zzz_fotg_wheel-sct.lua")))
             throw new FileNotFoundException("The command wheel overlay is missing from MyMod.");
-        EngineInfo engine = GameInstall.FindEngine(root, null);
-        if (engine == null) throw new FileNotFoundException("The FotG 2 SDL3 engine was not found.");
+        string engineProblem;
+        EngineInfo engine = GameInstall.FindFotG2Engine(root, release, out engineProblem);
+        if (engine == null) throw new FileNotFoundException(engineProblem);
         var paths = new System.Collections.Generic.List<string> { wheel };
         if (!String.IsNullOrEmpty(extraMod)) {
             string selected = Path.GetFullPath(Path.Combine(root, extraMod));
@@ -847,6 +860,7 @@ static class Program {
                 Application.Run(new Bridge(root, launch, vrMode, extraMod, diagnose, diagSeconds));
             }
             return 0;
+        } catch (Bridge.LaunchDeclined) { return 0;
         } catch (Exception ex) { MessageBox.Show(ex.Message, "FotG controller bridge"); return 1; }
     }
     // Both Knossos layouts and the override record resolve to the right launch folders.

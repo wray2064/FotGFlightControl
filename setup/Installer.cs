@@ -36,7 +36,14 @@ static class Installer {
     public static void Run(InstallOptions o, Action<string> log, Action<string> warn) {
         string root = Path.GetFullPath(o.GameRoot).TrimEnd('\\');
         // FotG 2 with no classic release: make sure its MyMod exists (a vanilla Knossos cannot create one).
-        if (!SupportedVersions.Any(v => File.Exists(Path.Combine(Release(root, v), "mod.json")))) MyModTemplate.Ensure(root, log);
+        if (!SupportedVersions.Any(v => File.Exists(Path.Combine(Release(root, v), "mod.json")))) {
+            // Look for the engine first, so a library that cannot run the game gets no MyMod created and nothing changed.
+            string early = FotG2.IsFotG2(o.GameVersion) ? o.GameVersion : FotG2.SupportedInstalled(root) ?? (o.OverrideVersionCheck ? FotG2.Newest(root) : null);
+            string earlyProblem;
+            if (early != null && !GameInstall.HasMyMod(root) && GameInstall.FindFotG2Engine(root, early, out earlyProblem) == null)
+                throw new InstallException(earlyProblem + " Nothing was changed.");
+            MyModTemplate.Ensure(root, log);
+        }
         if (GameInstall.HasMyMod(root)) { InstallMyMod(o, root, log, warn); return; }
         string supportedText = String.Join(", ", SupportedVersions.Reverse());
         bool versionOverridden = false;
@@ -57,9 +64,10 @@ static class Installer {
         if (versionOverridden)
             warn("VERSION CHECK OVERRIDDEN: Fate of the Galaxy " + gameVersion + " is not on this build's supported list (" + supportedText + "). Compatibility cannot be guaranteed until Flight Control is updated for this version.");
 
-        EngineInfo engine = GameInstall.FindEngine(root, gameVersion);
+        string engineProblem;
+        EngineInfo engine = GameInstall.FindEngine(root, gameVersion, out engineProblem);
         if (engine == null)
-            throw new InstallException("Fate of the Galaxy " + gameVersion + " was found, but not its FSO engine in the game library's bin folder. Launch the game once from Knossos so it installs the engine, then try again.");
+            throw new InstallException(engineProblem + " Launch the game once from Knossos so it installs the engine, then try again.");
         string engineSdl = engine.Sdl3 ? "sdl3" : "sdl2";
         log("Engine: " + engine.Label);
         var manifest = new JavaScriptSerializer { MaxJsonLength = 16777216 }.Deserialize<Dictionary<string, object>>(File.ReadAllText(Path.Combine(Release(root, gameVersion), "mod.json")));
@@ -237,8 +245,6 @@ static class Installer {
         string players = Path.Combine(prefs, @"data\players");
         if (!File.Exists(ini) || !Directory.Exists(players) || !Directory.GetFiles(players, "*.json").Any())
             throw new InstallException("Launch FotG 2 and create a pilot before installing.");
-        if (GameInstall.FindEngine(root, null) == null)
-            throw new InstallException("The FotG 2 SDL3 engine is missing.");
         string source = Path.Combine(o.PackageRoot, "FotG_Gamepad_Wheel");
         string support = Path.Combine(root, "Flight Control Console");
         string core = GameInstall.MyModCore(root);
@@ -250,6 +256,10 @@ static class Installer {
             throw new InstallException("This Flight Control build supports Fate of the Galaxy " + FotG2.SupportedText() + ". "
                 + (FotG2.Newest(root) != null ? "Fate of the Galaxy " + FotG2.Newest(root) + " is installed: check for a newer Flight Control, or use the version override (compatibility cannot be guaranteed)." : "No Fate of the Galaxy 2 release was found.") + " Nothing was changed.");
         log("Fate of the Galaxy " + release + (FotG2.Supported.Contains(release) ? "" : " (version check overridden)"));
+        string engineProblem;
+        EngineInfo engine = GameInstall.FindFotG2Engine(root, release, out engineProblem);
+        if (engine == null) throw new InstallException(engineProblem + " Nothing was changed.");
+        log("Engine: " + engine.Label);
         // Knossos installs FotG 2 either as one folder per package (FG_Core\\...) or merged into one data folder.
         string fotg2 = FotG2.Folder(root, release);
         string stock = Path.Combine(fotg2, "FG_Core", "data", "tables", "Controlconfigdefaults.tbl");
@@ -326,7 +336,8 @@ static class Installer {
         }
         HotasOption.Save(hotasData, hotas);
         if (hotas) log("Experimental HOTAS support is on: set Controls to Advanced in the Console to see the HOTAS tab.");
-        log("Installed Flight Control into MyMod. Open Hangar Bay.exe in " + root + ".");
+        File.WriteAllText(FotG2.RecordPath(root), release, Utf8NoBom);
+        log("Installed Flight Control into MyMod for Fate of the Galaxy " + release + ". Open Hangar Bay.exe in " + root + ".");
     }
 
     static bool Running(string prefix) {

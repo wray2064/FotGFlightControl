@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.3
+
+- **Fate of the Galaxy 2.0.5.** Setup and Hangar Bay now support 2.0.5 (2.0.2 to 2.0.5). The game's default controls did not change, so your presets and bindings carry over.
+- **Setup could not find the engine on a fresh game folder.** On a Fate of the Galaxy 2 install that had never had Flight Control, Setup said it could not find the FSO engine even though the game ran fine in Knossos. Setup now finds the engine the installed game release asks for, whether or not Flight Control is installed yet.
+- **A clearer message when the engine really is missing.** It now names the game release, the engine it needs, the folder it looked in and what is missing, and changes nothing.
+- **Hangar Bay starts a game release it has been checked with.** If the game updates to a version newer than your Flight Control, Hangar Bay tells you which release it is starting instead of starting the new one without warning. Install the newer Flight Control, or use Setup's version override, to use the new release.
+
 ## 1.3.2
 
 - **Fate of the Galaxy 2.0.4.** The game updated and Setup refused it. Setup now installs on 2.0.2, 2.0.3 and 2.0.4.

@@ -114,7 +114,7 @@ static class HotasOption {
 }
 
 static class FotG2 {
-    internal static readonly string[] Supported = { "2.0.4", "2.0.3", "2.0.2" };   // newest first
+    internal static readonly string[] Supported = { "2.0.5", "2.0.4", "2.0.3", "2.0.2" };   // newest first
 
     internal static bool IsFotG2(string version) { return version != null && version.StartsWith("2.", StringComparison.Ordinal); }
     internal static string Folder(string root, string version) { return Path.Combine(GameLayout.Library(root), "FotG_2", "FotG_2-" + version); }
@@ -137,6 +137,23 @@ static class FotG2 {
     // The newest installed release, supported or not: what the launcher starts, so a game update never stops it.
     internal static string Newest(string root) { return Installed(root).FirstOrDefault(); }
     internal static string SupportedText() { return String.Join(", ", Supported.Reverse()); }
+
+    // Setup records the release it installed against (also one checked with the version override), so Hangar Bay keeps
+    // starting it. A later game update is never started unchecked.
+    internal static string RecordPath(string root) { return Path.Combine(root, "Flight Control Console", "fotg2-release.txt"); }
+    internal static string Recorded(string root) {
+        try { return File.Exists(RecordPath(root)) ? File.ReadAllText(RecordPath(root)).Trim() : null; } catch { return null; }
+    }
+    internal static bool Validated(string root, string version) { return version != null && (Supported.Contains(version) || version == Recorded(root)); }
+    // The release Hangar Bay starts: the newest installed one Flight Control is validated with. newerUnvalidated is set when
+    // a newer release is installed that is not, so the player is told instead of the newer one being started unchecked.
+    internal static string Launchable(string root, out string newerUnvalidated) {
+        newerUnvalidated = null;
+        string[] installed = Installed(root);
+        string chosen = installed.FirstOrDefault(v => Validated(root, v));
+        if (chosen != null && installed.Length > 0 && installed[0] != chosen && new Version(installed[0]) > new Version(chosen)) newerUnvalidated = installed[0];
+        return chosen;
+    }
 }
 
 static class MyModTemplate {
@@ -261,11 +278,86 @@ static class GameInstall {
         return new EngineInfo { Folder = folder, Exe = exe, Sdl3 = sdl3, Label = title + " (" + (sdl3 ? "SDL3" : "SDL2") + ", " + cpu + ")" };
     }
 
-    // The engine to launch for this game folder and FotG release, or null.
-    public static EngineInfo FindEngine(string root, string gameVersion) {
+    // The SDL3 engine package a Fate of the Galaxy 2 release depends on: the version in its own manifest, or the one every 2.x
+    // release so far has used when the manifest does not say.
+    internal const string Fotg2EngineId = "FSO_2601SDL3", Fotg2DefaultEngine = "26.0.1-1";
+    internal static string Fotg2EngineVersion(string manifest) {
         try {
-            if (HasMyMod(root))
-                return FromFolder(Path.Combine(Bin(root), "FSO_2601SDL3-26.0.1-1"), "FSO 26.0.1-1");
+            var m = Regex.Match(File.ReadAllText(manifest), @"\{[^{}]*""id""\s*:\s*""" + Fotg2EngineId + @"""[^{}]*\}");
+            var v = m.Success ? Regex.Match(m.Value, @"""version""\s*:\s*""(?<v>[^""]+)""") : null;
+            return v != null && v.Success ? v.Groups["v"].Value.Trim() : null;
+        } catch { return null; }
+    }
+    static int[] Parts(string version) {
+        var numbers = new System.Collections.Generic.List<int>();
+        foreach (string piece in Regex.Split(version, @"[.\-]")) { int n; if (Int32.TryParse(piece, out n)) numbers.Add(n); }
+        return numbers.ToArray();
+    }
+    static int Compare(string a, string b) {
+        int[] x = Parts(a), y = Parts(b);
+        for (int i = 0; i < Math.Max(x.Length, y.Length); i++) {
+            int p = i < x.Length ? x[i] : 0, q = i < y.Length ? y[i] : 0;
+            if (p != q) return p < q ? -1 : 1;
+        }
+        return 0;
+    }
+    // Why an engine package folder is unusable, in the words a player can act on; null when it is fine.
+    static string WhyUnusable(string folder, string what) {
+        if (!Directory.Exists(folder)) return what + " is not installed (the folder " + folder + " does not exist).";
+        var exes = Directory.GetFiles(folder, "fs2_open_*.exe", SearchOption.AllDirectories).Where(f => Path.GetFileName(f).IndexOf("FASTDBG", StringComparison.OrdinalIgnoreCase) < 0).ToArray();
+        if (exes.Length == 0) return what + " is installed but holds no fs2_open executable (" + folder + ").";
+        if (!exes.Any(f => Rank(f) >= 0)) return what + " has no build this CPU can run (" + folder + ").";
+        if (!exes.Any(f => Rank(f) >= 0 && File.Exists(Path.Combine(Path.GetDirectoryName(f), "SDL3.dll")))) return what + " is missing SDL3.dll beside its executable (" + folder + ").";
+        return null;
+    }
+
+    // The engine a Fate of the Galaxy 2 release runs on: the SDL3 package its own manifest names (never a different FSO build),
+    // looked up in the library's bin folder. It does not depend on MyMod existing, so Setup can check a clean library before
+    // installing. On failure, problem says which release was looked at, where, and what is missing.
+    public static EngineInfo FindFotG2Engine(string root, string release, out string problem) {
+        problem = null;
+        if (release == null) release = FotG2.SupportedInstalled(root) ?? FotG2.Newest(root);
+        if (release == null) { problem = "No Fate of the Galaxy 2 release is installed in " + GameLayout.Library(root) + "."; return null; }
+        string manifest = FotG2.Manifest(root, release);
+        if (!File.Exists(manifest)) { problem = "The manifest of Fate of the Galaxy " + release + " is missing (" + manifest + "). Repair the game in Knossos."; return null; }
+        string wanted = Fotg2EngineVersion(manifest) ?? Fotg2DefaultEngine;
+        string folder;
+        string min = wanted.StartsWith(">=") ? wanted.Substring(2).Trim() : null;
+        string label = "FSO " + (min ?? wanted);
+        if (min == null) folder = Path.Combine(Bin(root), Fotg2EngineId + "-" + wanted);
+        else {
+            // A range: the newest installed package that satisfies it.
+            string prefix = Fotg2EngineId + "-";
+            folder = Directory.Exists(Bin(root)) ? Directory.GetDirectories(Bin(root), prefix + "*")
+                .Where(d => Compare(Path.GetFileName(d).Substring(prefix.Length), min) >= 0)
+                .OrderByDescending(d => Parts(Path.GetFileName(d).Substring(prefix.Length)), new PartsComparer()).FirstOrDefault() : null;
+            if (folder == null) folder = Path.Combine(Bin(root), prefix + min);
+            else label = "FSO " + Path.GetFileName(folder).Substring(prefix.Length);
+        }
+        var engine = FromFolder(folder, label);
+        if (engine != null && !engine.Sdl3) engine = null;
+        if (engine == null)
+            problem = "Fate of the Galaxy " + release + " runs on the engine package " + Fotg2EngineId + " " + wanted + ", but "
+                + (WhyUnusable(folder, Fotg2EngineId + " " + wanted) ?? "it could not be used (" + folder + ")") + " Repair or verify the game in Knossos so it installs its engine, then try again.";
+        return engine;
+    }
+    sealed class PartsComparer : System.Collections.Generic.IComparer<int[]> {
+        public int Compare(int[] a, int[] b) {
+            for (int i = 0; i < Math.Max(a.Length, b.Length); i++) {
+                int p = i < a.Length ? a[i] : 0, q = i < b.Length ? b[i] : 0;
+                if (p != q) return p < q ? -1 : 1;
+            }
+            return 0;
+        }
+    }
+
+    // The engine to launch for this game folder and FotG release, or null.
+    public static EngineInfo FindEngine(string root, string gameVersion) { string problem; return FindEngine(root, gameVersion, out problem); }
+    public static EngineInfo FindEngine(string root, string gameVersion, out string problem) {
+        problem = null;
+        try {
+            if (FotG2.IsFotG2(gameVersion) || (gameVersion == null && HasMyMod(root)))
+                return FindFotG2Engine(root, gameVersion, out problem);
             var sdl3 = FromFolder(Path.Combine(Bin(root), Sdl3Package), "FSO 26.0.1-SDL3");
             if (sdl3 != null) return sdl3;
             string manifest = Path.Combine(GameLayout.Library(root), "FotG_R", "FotG_R-" + gameVersion, "mod.json");
@@ -280,6 +372,8 @@ static class GameInstall {
                 if (found != null) return found;
             }
         } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        string wantedFso = gameVersion != null ? DependencyVersion(Path.Combine(GameLayout.Library(root), "FotG_R", "FotG_R-" + gameVersion, "mod.json")) : null;
+        problem = "Fate of the Galaxy " + (gameVersion ?? "(unknown version)") + " needs FSO " + (wantedFso ?? "26.0.1") + ", but no usable engine was found in " + Bin(root) + ".";
         return null;
     }
     static Version VersionOf(string folder) { Version v; return Version.TryParse(Path.GetFileName(folder).Substring(4), out v) ? v : new Version(0, 0); }
@@ -306,7 +400,77 @@ static class GameInstall {
             File.WriteAllText(Path.Combine(s3, "fs2_open_26_0_1_sdl3_x64_SSE2.exe"), "");
             File.WriteAllText(Path.Combine(s3, "SDL3.dll"), "");
             e = FindEngine(temp, "1.1.2");
-            return e != null && e.Sdl3 && e.Exe.EndsWith("fs2_open_26_0_1_sdl3_x64_SSE2.exe");
+            if (!(e != null && e.Sdl3 && e.Exe.EndsWith("fs2_open_26_0_1_sdl3_x64_SSE2.exe"))) return false;
+            return Fotg2SelfTest();
+        } catch { return false; }
+        finally { try { Directory.Delete(temp, true); } catch { } }
+    }
+
+    static void MakeFotg2(string root, string release, string engineVersion) {
+        string folder = FotG2.Folder(root, release);
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "mod.json"), "{\"id\":\"FotG_2\",\"version\":\"" + release + "\",\"packages\":[{\"name\":\"FG_Core\",\"dependencies\":[{\"id\":\"" + Fotg2EngineId + "\",\"version\":\"" + engineVersion + "\",\"packages\":[]}]}]}");
+    }
+    static void MakeEngine(string root, string version, bool sdl3Dll) {
+        string folder = Path.Combine(Bin(root), Fotg2EngineId + "-" + version, "windows-x64");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "fs2_open_26_0_1_sdl3_x64_SSE2.exe"), "");
+        if (sdl3Dll) File.WriteAllText(Path.Combine(folder, "SDL3.dll"), "");
+    }
+
+    // Fate of the Galaxy 2 engine lookup and release choice: clean library with no MyMod, a missing or broken engine,
+    // side-by-side releases, a game update newer than this build, and the engine named by the manifest and no other.
+    static bool Fotg2SelfTest() {
+        string temp = Path.Combine(Path.GetTempPath(), "FotGFotg2SelfTest-" + Guid.NewGuid().ToString("N"));
+        try {
+            string problem;
+            // 1. Clean 2.0.5-only library, no MyMod, with an SDL2 FSO build and a newer SDL3 build that must not be picked.
+            string a = Path.Combine(temp, "a");
+            MakeFotg2(a, "2.0.5", "26.0.1-1");
+            MakeEngine(a, "26.0.1-1", true);
+            MakeEngine(a, "26.0.9-1", true);
+            Directory.CreateDirectory(Path.Combine(Bin(a), "FSO-26.0.1", "windows", "x64"));
+            File.WriteAllText(Path.Combine(Bin(a), "FSO-26.0.1", "windows", "x64", "fs2_open_26_0_1_x64_SSE2.exe"), "");
+            File.WriteAllText(Path.Combine(Bin(a), "FSO-26.0.1", "windows", "x64", "SDL2.dll"), "");
+            if (HasMyMod(a)) return false;
+            var e = FindEngine(a, "2.0.5", out problem);
+            if (e == null || !e.Sdl3 || e.Folder.IndexOf("FSO_2601SDL3-26.0.1-1", StringComparison.Ordinal) < 0 || problem != null) return false;
+            e = FindEngine(a, null, out problem);   // no MyMod and no version: not a FotG 2 question, so no guess
+            if (HasMyMod(a) || Directory.Exists(Path.Combine(FotG2.Folder(a, "2.0.5"), "..", "MyMod-1.0.0"))) return false;
+            // 2. Preflight is read-only: nothing was created.
+            if (Directory.GetDirectories(Path.Combine(GameLayout.Library(a), "FotG_2")).Length != 1) return false;
+            // 3. The engine the manifest names is missing: say which release, the path and what is missing.
+            string b = Path.Combine(temp, "b");
+            MakeFotg2(b, "2.0.5", "26.0.1-1");
+            MakeEngine(b, "26.0.9-1", true);
+            e = FindEngine(b, "2.0.5", out problem);
+            if (e != null || problem == null || !problem.Contains("2.0.5") || !problem.Contains("FSO_2601SDL3-26.0.1-1") || !problem.Contains("not installed")) return false;
+            // 4. Engine present without SDL3.dll.
+            string c = Path.Combine(temp, "c");
+            MakeFotg2(c, "2.0.5", "26.0.1-1");
+            MakeEngine(c, "26.0.1-1", false);
+            e = FindEngine(c, "2.0.5", out problem);
+            if (e != null || problem == null || !problem.Contains("SDL3.dll")) return false;
+            // 5. 2.0.4 and 2.0.5 side by side: the newest validated release is the one started.
+            string d = Path.Combine(temp, "d");
+            MakeFotg2(d, "2.0.4", "26.0.1-1"); MakeFotg2(d, "2.0.5", "26.0.1-1"); MakeEngine(d, "26.0.1-1", true);
+            string newer;
+            if (FotG2.Launchable(d, out newer) != "2.0.5" || newer != null) return false;
+            // 6. A game update newer than this build is reported, not started; Setup's record (the override) makes it startable.
+            MakeFotg2(d, "2.9.9", "26.0.1-1");
+            if (FotG2.Launchable(d, out newer) != "2.0.5" || newer != "2.9.9") return false;
+            Directory.CreateDirectory(Path.Combine(d, "Flight Control Console"));
+            File.WriteAllText(FotG2.RecordPath(d), "2.9.9");
+            if (FotG2.Launchable(d, out newer) != "2.9.9" || newer != null) return false;
+            // 7. Only an unvalidated release is installed: nothing is launchable.
+            string f = Path.Combine(temp, "f");
+            MakeFotg2(f, "2.9.9", "26.0.1-1");
+            if (FotG2.Launchable(f, out newer) != null) return false;
+            // 8. The engine package is the one the manifest names, even when a different one is newer.
+            string g = Path.Combine(temp, "g");
+            MakeFotg2(g, "2.0.5", "26.0.2-1"); MakeEngine(g, "26.0.1-1", true); MakeEngine(g, "26.0.2-1", true);
+            e = FindEngine(g, "2.0.5", out problem);
+            return e != null && e.Folder.EndsWith("FSO_2601SDL3-26.0.2-1");
         } catch { return false; }
         finally { try { Directory.Delete(temp, true); } catch { } }
     }

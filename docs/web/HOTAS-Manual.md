@@ -6,7 +6,7 @@ Fly Fate of the Galaxy 2 with a joystick, throttle and pedals, and keep Flight C
 
 ## 1. What you need
 
-- Fate of the Galaxy **2.0.2, 2.0.3 or 2.0.4**, with **Flight Control 1.3.0 or later** installed (MyMod) and **HOTAS (experimental)** ticked in Setup. Fate of the Galaxy 1.1.x (classic) does not support HOTAS yet.
+- Fate of the Galaxy **2.0.2, 2.0.3, 2.0.4 or 2.0.5**, with **Flight Control 1.3.0 or later** installed (MyMod) and **HOTAS (experimental)** ticked in Setup. Fate of the Galaxy 1.1.x (classic) does not support HOTAS yet.
 - Windows 64-bit.
 - **Controls: Advanced.** HOTAS is an advanced feature, so its tab is greyed out and cannot be clicked until the Controls switch is set to Advanced.
 - Any joystick, throttle, pedals or button box that the game's own engine can see. If the game cannot see a control, neither can Flight Control (see section 10).

@@ -363,8 +363,9 @@ internal sealed class WheelSetup : Form {
             SetOverride(false);
         }
         checkedVersion = version;
-        EngineInfo engine = GameInstall.FindEngine(root, version);
-        if (engine == null) { verdict.Text = "GAME ENGINE NOT FOUND"; details.Text = "Fate of the Galaxy " + version + " was found, but not its FSO engine in the game library's bin folder. Launch the game once from Knossos (or use Modify > Verify there) so it installs the engine, then click Check again."; return; }
+        string engineProblem;
+        EngineInfo engine = GameInstall.FindEngine(root, version, out engineProblem);
+        if (engine == null) { verdict.Text = "GAME ENGINE NOT FOUND"; details.Text = engineProblem + "\r\n\r\nLaunch the game once from Knossos (or use Modify > Verify there) so it installs the engine, then click Check again."; return; }
         try {
             var manifest = new JavaScriptSerializer { MaxJsonLength = 16777216 }.Deserialize<System.Collections.Generic.Dictionary<string, object>>(File.ReadAllText(GameManifest(root, version)));
             if (!manifest.ContainsKey("version") || Convert.ToString(manifest["version"]) != version) { verdict.Text = "UNSUPPORTED GAME VERSION"; details.Text = "The FotG_R-" + version + " folder's manifest reports a different version. Repair the game in Knossos, then click Check again."; return; }
