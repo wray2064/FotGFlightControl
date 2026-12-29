@@ -262,9 +262,7 @@ static class Installer {
         log("Engine: " + engine.Label);
         // Knossos installs FotG 2 either as one folder per package (FG_Core\\...) or merged into one data folder.
         string fotg2 = FotG2.Folder(root, release);
-        string stock = Path.Combine(fotg2, "FG_Core", "data", "tables", "Controlconfigdefaults.tbl");
-        if (!File.Exists(stock) && File.Exists(Path.Combine(fotg2, "data", "tables", "Controlconfigdefaults.tbl")))
-            stock = Path.Combine(fotg2, "data", "tables", "Controlconfigdefaults.tbl");
+        string stock = FotG2.StockTable(root, release);
         string table = Path.Combine(core, @"data\tables\Controlconfigdefaults.tbl");
         string config = Path.Combine(core, @"data\tables\lua\zz_fotg_wheel_config-sct.lua");
         if (!File.Exists(stock))
@@ -336,7 +334,7 @@ static class Installer {
         }
         HotasOption.Save(hotasData, hotas);
         if (hotas) log("Experimental HOTAS support is on: set Controls to Advanced in the Console to see the HOTAS tab.");
-        File.WriteAllText(FotG2.RecordPath(root), release, Utf8NoBom);
+        FotG2.Record(root, release);
         log("Installed Flight Control into MyMod for Fate of the Galaxy " + release + ". Open Hangar Bay.exe in " + root + ".");
     }
 

@@ -323,6 +323,10 @@ local function read_bridge()
 end
 
 function W:poll_input(dt)
+    -- The bridge writes at most every 25 ms, so reading the file on every frame of a fast display only repeats work.
+    self.poll_dt = (self.poll_dt or 0) + dt
+    if self.input and self.poll_dt < 0.016 then return end
+    dt, self.poll_dt = self.poll_dt, 0
     local ok, value = pcall(read_bridge)
     if ok and value then
         if value.sequence ~= self.input_sequence then

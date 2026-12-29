@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.4
+
+- **Fate of the Galaxy 2.0.6.** Setup and Hangar Bay now support 2.0.6 (2.0.2 to 2.0.6). The game's default controls did not change, so your presets and bindings carry over.
+- **Hangar Bay asks instead of refusing after a game update.** 1.3.3 would not start a game release newer than your Flight Control, and could not start anything when Knossos had removed the older one. Now a release with the same engine and default controls as the tested ones starts as before. Any other new release gets a question: start the checked release, start the new one anyway (remembered), or cancel.
+- **Less disk activity.** The controller bridge writes its input file only when your controls change (plus a short heartbeat), and the game reads it no more than about 60 times a second.
+
 ## 1.3.3
 
 - **Fate of the Galaxy 2.0.5.** Setup and Hangar Bay now support 2.0.5 (2.0.2 to 2.0.5). The game's default controls did not change, so your presets and bindings carry over.

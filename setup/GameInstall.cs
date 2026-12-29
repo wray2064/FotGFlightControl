@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
@@ -114,7 +115,7 @@ static class HotasOption {
 }
 
 static class FotG2 {
-    internal static readonly string[] Supported = { "2.0.5", "2.0.4", "2.0.3", "2.0.2" };   // newest first
+    internal static readonly string[] Supported = { "2.0.6", "2.0.5", "2.0.4", "2.0.3", "2.0.2" };   // newest first
 
     internal static bool IsFotG2(string version) { return version != null && version.StartsWith("2.", StringComparison.Ordinal); }
     internal static string Folder(string root, string version) { return Path.Combine(GameLayout.Library(root), "FotG_2", "FotG_2-" + version); }
@@ -134,26 +135,52 @@ static class FotG2 {
     }
     // The newest installed release this build supports, or null.
     internal static string SupportedInstalled(string root) { return Installed(root).FirstOrDefault(v => Supported.Contains(v)); }
-    // The newest installed release, supported or not: what the launcher starts, so a game update never stops it.
+    // The newest installed release, supported or not.
     internal static string Newest(string root) { return Installed(root).FirstOrDefault(); }
     internal static string SupportedText() { return String.Join(", ", Supported.Reverse()); }
 
-    // Setup records the release it installed against (also one checked with the version override), so Hangar Bay keeps
-    // starting it. A later game update is never started unchecked.
+    // The game's own default control table for a release (Knossos installs either one folder per package or one merged folder).
+    internal static string StockTable(string root, string release) {
+        string folder = Folder(root, release);
+        string packaged = Path.Combine(folder, "FG_Core", "data", "tables", "Controlconfigdefaults.tbl");
+        return File.Exists(packaged) ? packaged : Path.Combine(folder, "data", "tables", "Controlconfigdefaults.tbl");
+    }
+    // SHA-256 of the default control table shipped by every release checked so far (2.0.2 to 2.0.6 are byte-identical).
+    internal static readonly string[] KnownTableHashes = { "24a401c05a49d47f50d6afc079250240af252ef59610d7178895a27ef1328753" };
+    // A release this build was not tested with, but whose engine and default controls are exactly those of the tested ones.
+    internal static bool MatchesKnown(string root, string release, string[] tableHashes) {
+        try {
+            string manifest = Manifest(root, release), table = StockTable(root, release);
+            if (!File.Exists(manifest) || !File.Exists(table)) return false;
+            if ((GameInstall.Fotg2EngineVersion(manifest) ?? GameInstall.Fotg2DefaultEngine) != GameInstall.Fotg2DefaultEngine) return false;
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+                return tableHashes.Contains(BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(table))).Replace("-", "").ToLowerInvariant());
+        } catch { return false; }
+    }
+
+    // Setup records the release it installed against (also one the player chose to start anyway), so Hangar Bay keeps starting it.
     internal static string RecordPath(string root) { return Path.Combine(root, "Flight Control Console", "fotg2-release.txt"); }
     internal static string Recorded(string root) {
         try { return File.Exists(RecordPath(root)) ? File.ReadAllText(RecordPath(root)).Trim() : null; } catch { return null; }
     }
-    internal static bool Validated(string root, string version) { return version != null && (Supported.Contains(version) || version == Recorded(root)); }
-    // The release Hangar Bay starts: the newest installed one Flight Control is validated with. newerUnvalidated is set when
-    // a newer release is installed that is not, so the player is told instead of the newer one being started unchecked.
-    internal static string Launchable(string root, out string newerUnvalidated) {
-        newerUnvalidated = null;
+    internal static void Record(string root, string release) {
+        try { Directory.CreateDirectory(Path.GetDirectoryName(RecordPath(root))); File.WriteAllText(RecordPath(root), release); } catch { }
+    }
+    internal static bool Validated(string root, string version, string[] tableHashes) {
+        return version != null && (Supported.Contains(version) || version == Recorded(root) || MatchesKnown(root, version, tableHashes));
+    }
+    internal static bool Validated(string root, string version) { return Validated(root, version, KnownTableHashes); }
+    // The release Hangar Bay starts: the newest installed one that is validated. unverified is set when a newer release is
+    // installed that is not, so the player is asked instead of it being started or refused without a word. The result is
+    // null when nothing validated is installed.
+    internal static string Launchable(string root, out string unverified, string[] tableHashes) {
+        unverified = null;
         string[] installed = Installed(root);
-        string chosen = installed.FirstOrDefault(v => Validated(root, v));
-        if (chosen != null && installed.Length > 0 && installed[0] != chosen && new Version(installed[0]) > new Version(chosen)) newerUnvalidated = installed[0];
+        string chosen = installed.FirstOrDefault(v => Validated(root, v, tableHashes));
+        if (installed.Length > 0 && installed[0] != chosen) unverified = installed[0];
         return chosen;
     }
+    internal static string Launchable(string root, out string unverified) { return Launchable(root, out unverified, KnownTableHashes); }
 }
 
 static class MyModTemplate {
@@ -289,14 +316,13 @@ static class GameInstall {
         } catch { return null; }
     }
     static int[] Parts(string version) {
-        var numbers = new System.Collections.Generic.List<int>();
+        var numbers = new List<int>();
         foreach (string piece in Regex.Split(version, @"[.\-]")) { int n; if (Int32.TryParse(piece, out n)) numbers.Add(n); }
         return numbers.ToArray();
     }
-    static int Compare(string a, string b) {
-        int[] x = Parts(a), y = Parts(b);
-        for (int i = 0; i < Math.Max(x.Length, y.Length); i++) {
-            int p = i < x.Length ? x[i] : 0, q = i < y.Length ? y[i] : 0;
+    static int Compare(int[] a, int[] b) {
+        for (int i = 0; i < Math.Max(a.Length, b.Length); i++) {
+            int p = i < a.Length ? a[i] : 0, q = i < b.Length ? b[i] : 0;
             if (p != q) return p < q ? -1 : 1;
         }
         return 0;
@@ -329,8 +355,8 @@ static class GameInstall {
             // A range: the newest installed package that satisfies it.
             string prefix = Fotg2EngineId + "-";
             folder = Directory.Exists(Bin(root)) ? Directory.GetDirectories(Bin(root), prefix + "*")
-                .Where(d => Compare(Path.GetFileName(d).Substring(prefix.Length), min) >= 0)
-                .OrderByDescending(d => Parts(Path.GetFileName(d).Substring(prefix.Length)), new PartsComparer()).FirstOrDefault() : null;
+                .Where(d => Compare(Parts(Path.GetFileName(d).Substring(prefix.Length)), Parts(min)) >= 0)
+                .OrderByDescending(d => Parts(Path.GetFileName(d).Substring(prefix.Length)), Comparer<int[]>.Create(Compare)).FirstOrDefault() : null;
             if (folder == null) folder = Path.Combine(Bin(root), prefix + min);
             else label = "FSO " + Path.GetFileName(folder).Substring(prefix.Length);
         }
@@ -341,16 +367,6 @@ static class GameInstall {
                 + (WhyUnusable(folder, Fotg2EngineId + " " + wanted) ?? "it could not be used (" + folder + ")") + " Repair or verify the game in Knossos so it installs its engine, then try again.";
         return engine;
     }
-    sealed class PartsComparer : System.Collections.Generic.IComparer<int[]> {
-        public int Compare(int[] a, int[] b) {
-            for (int i = 0; i < Math.Max(a.Length, b.Length); i++) {
-                int p = i < a.Length ? a[i] : 0, q = i < b.Length ? b[i] : 0;
-                if (p != q) return p < q ? -1 : 1;
-            }
-            return 0;
-        }
-    }
-
     // The engine to launch for this game folder and FotG release, or null.
     public static EngineInfo FindEngine(string root, string gameVersion) { string problem; return FindEngine(root, gameVersion, out problem); }
     public static EngineInfo FindEngine(string root, string gameVersion, out string problem) {
@@ -435,10 +451,8 @@ static class GameInstall {
             if (HasMyMod(a)) return false;
             var e = FindEngine(a, "2.0.5", out problem);
             if (e == null || !e.Sdl3 || e.Folder.IndexOf("FSO_2601SDL3-26.0.1-1", StringComparison.Ordinal) < 0 || problem != null) return false;
-            e = FindEngine(a, null, out problem);   // no MyMod and no version: not a FotG 2 question, so no guess
-            if (HasMyMod(a) || Directory.Exists(Path.Combine(FotG2.Folder(a, "2.0.5"), "..", "MyMod-1.0.0"))) return false;
-            // 2. Preflight is read-only: nothing was created.
-            if (Directory.GetDirectories(Path.Combine(GameLayout.Library(a), "FotG_2")).Length != 1) return false;
+            // 2. Looking for the engine is read-only: no MyMod was created.
+            if (HasMyMod(a) || Directory.GetDirectories(Path.Combine(GameLayout.Library(a), "FotG_2")).Length != 1) return false;
             // 3. The engine the manifest names is missing: say which release, the path and what is missing.
             string b = Path.Combine(temp, "b");
             MakeFotg2(b, "2.0.5", "26.0.1-1");
@@ -462,10 +476,16 @@ static class GameInstall {
             Directory.CreateDirectory(Path.Combine(d, "Flight Control Console"));
             File.WriteAllText(FotG2.RecordPath(d), "2.9.9");
             if (FotG2.Launchable(d, out newer) != "2.9.9" || newer != null) return false;
-            // 7. Only an unvalidated release is installed: nothing is launchable.
+            // 7. Only an unvalidated release is installed: nothing validated, and it is offered to the player instead.
             string f = Path.Combine(temp, "f");
             MakeFotg2(f, "2.9.9", "26.0.1-1");
-            if (FotG2.Launchable(f, out newer) != null) return false;
+            if (FotG2.Launchable(f, out newer) != null || newer != "2.9.9") return false;
+            // 7b. The same release with the engine and default controls of the tested ones is accepted without asking.
+            Directory.CreateDirectory(Path.Combine(FotG2.Folder(f, "2.9.9"), "data", "tables"));
+            File.WriteAllText(Path.Combine(FotG2.Folder(f, "2.9.9"), "data", "tables", "Controlconfigdefaults.tbl"), "stock");
+            string stockHash = BitConverter.ToString(System.Security.Cryptography.SHA256.Create().ComputeHash(System.Text.Encoding.ASCII.GetBytes("stock"))).Replace("-", "").ToLowerInvariant();
+            if (FotG2.Launchable(f, out newer, new[] { stockHash }) != "2.9.9" || newer != null) return false;
+            if (FotG2.Launchable(f, out newer, new[] { "00" }) != null) return false;
             // 8. The engine package is the one the manifest names, even when a different one is newer.
             string g = Path.Combine(temp, "g");
             MakeFotg2(g, "2.0.5", "26.0.2-1"); MakeEngine(g, "26.0.1-1", true); MakeEngine(g, "26.0.2-1", true);

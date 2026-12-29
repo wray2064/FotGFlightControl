@@ -316,7 +316,7 @@ sealed class Bridge : ApplicationContext {
 
     // ---- diagnostic mode (WheelBridge.exe --diagnose): record, then build one ZIP for the developer ----
     DiagRecorder diag;
-    string diagWheelRoot, diagEngine, launchRelease, unusedNewer;
+    string diagWheelRoot, diagEngine, launchRelease;
     bool diagMyMod;
     long diagLimitMs;
     void StartDiagnostics(bool myMod, string wheelRoot, int seconds) {
@@ -359,7 +359,7 @@ sealed class Bridge : ApplicationContext {
             string config = Path.Combine(diagWheelRoot, "data", "tables", "lua", "zz_fotg_wheel_config-sct.lua");
             string settings = DiagReport.CollectSettings(dir, root, Path.Combine(preferences, "data"), table, config);
             string environment = "Flight Control " + BuildInfo.Version + " (" + (diagMyMod ? "Fate of the Galaxy 2 / MyMod" : "classic") + ")\r\n"
-                + "Game: " + (diagMyMod ? (launchRelease ?? FotG2.Launchable(root, out unusedNewer) ?? FotG2.Newest(root) ?? "?") : (GameVersion(root) ?? "?")) + ", engine " + diagEngine + "\r\nWindows: " + WindowsName() + "\r\n"
+                + "Game: " + (diagMyMod ? (launchRelease ?? FotG2.Newest(root) ?? "?") : (GameVersion(root) ?? "?")) + ", engine " + diagEngine + "\r\nWindows: " + WindowsName() + "\r\n"
                 + "Recorded: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm");
             string zip = DiagReport.Package(dir, DiagReport.Build(dir, settings, environment));
             if (diagLimitMs > 0) { File.WriteAllText(Path.Combine(dir, "..", "last-report.txt"), zip); return; }   // test runs: no windows
@@ -442,18 +442,25 @@ sealed class Bridge : ApplicationContext {
     void LaunchMyMod() {
         string library = GameLayout.Library(root);
         const string wheel = @"FotG_2\MyMod-1.0.0\core";
-        // The newest installed release Flight Control is validated with. A newer one (the game updated itself) is not started
-        // unchecked: the player is told and chooses.
-        string newer;
-        string release = FotG2.Launchable(root, out newer);
-        if (release == null) {
-            string any = FotG2.Newest(root);
-            throw new FileNotFoundException(any == null ? "No Fate of the Galaxy 2 release was found. Install or repair it in Knossos."
-                : "Fate of the Galaxy " + any + " is installed, but this Flight Control (" + BuildInfo.Version + ") is validated only with " + FotG2.SupportedText() + ". Check for a newer Flight Control, or run Setup and use its version override.");
+        // The newest installed release Flight Control has been checked with. A newer one (the game updated itself) is not
+        // started or refused silently: the player is asked, and a "start anyway" is remembered for that release.
+        string unverified;
+        string release = FotG2.Launchable(root, out unverified);
+        if (release == null && unverified == null)
+            throw new FileNotFoundException("No Fate of the Galaxy 2 release was found. Install or repair it in Knossos.");
+        if (unverified != null) {
+            string note = "Fate of the Galaxy " + unverified + " is installed, but this Flight Control (" + BuildInfo.Version + ") has only been checked with " + FotG2.SupportedText()
+                + ". Its engine or default controls differ from those, or could not be read. A newer Flight Control may support it.\r\n\r\n";
+            if (release != null) {
+                DialogResult answer = MessageBox.Show(note + "Yes: start Fate of the Galaxy " + release + " (checked).\r\nNo: start " + unverified + " anyway.\r\nCancel: do not start.",
+                    "Hangar Bay", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                if (answer == DialogResult.Cancel) throw new LaunchDeclined();
+                if (answer == DialogResult.No) { release = unverified; FotG2.Record(root, release); }
+            } else {
+                if (MessageBox.Show(note + "Start Fate of the Galaxy " + unverified + " anyway?", "Hangar Bay", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) throw new LaunchDeclined();
+                release = unverified; FotG2.Record(root, release);
+            }
         }
-        if (newer != null && MessageBox.Show("Fate of the Galaxy " + newer + " is installed, but this Flight Control (" + BuildInfo.Version + ") is validated only with " + FotG2.SupportedText()
-            + ".\r\n\r\nStart Fate of the Galaxy " + release + " instead? (Check for a newer Flight Control, or run Setup and use its version override, to use " + newer + ".)",
-            "Hangar Bay", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) throw new LaunchDeclined();
         launchRelease = release;
         string basePath = Path.Combine("FotG_2", "FotG_2-" + release);
         if (!File.Exists(Path.Combine(library, wheel, @"data\tables\lua\zzz_fotg_wheel-sct.lua")))
@@ -603,19 +610,26 @@ sealed class Bridge : ApplicationContext {
         // Lua validates the complete record and ignores any partial read.
         File.WriteAllText(path, value, new UTF8Encoding(false));
     }
+    string lastPublished = "";
+    long lastPublishedAt = -1000;
     void Publish(XPad pad, bool active, long now) {
-        // Constant heartbeat lets Lua discard stale input after a companion crash.
-        // Tick already runs at 25 ms. Do not drop a gesture's one-frame tap
-        // when Windows delivers adjacent timer ticks slightly under 25 ms.
-        ++sequence;
-        string line = String.Format(System.Globalization.CultureInfo.InvariantCulture,
-            "{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}|{8}|{9}|{10}|{11}|{12}|{13}|{14}\n", sequence,
+        // The game reads this file as input and as a sign the bridge is alive, and drops input older than 0.35 s.
+        // Write only when the controls changed, and otherwise as a heartbeat every 100 ms, instead of 40 times a second.
+        // A gesture's one-frame tap is part of the controls, so it is never skipped.
+        string controls = String.Format(System.Globalization.CultureInfo.InvariantCulture,
+            "{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}|{8}|{9}|{10}|{11}|{12}",
             active ? pad.Buttons : 0, active ? pad.RightX : 0, active ? pad.RightY : 0,
             active ? pad.LeftX : 0, active ? pad.LeftY : 0, active ? Math.Max(slot, 0) : -1, // HOTAS-only play has no XInput slot; Lua only needs a valid 0-3
-            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), tapSequence, tapDirection,
+            tapSequence, tapDirection,
             // Shaped flight axes (thousandths) and the mask of valid ones; zero while the game is not in front.
             active ? flightState.Pitch : 0, active ? flightState.Yaw : 0, active ? flightState.Roll : 0,
             active ? flightState.Throttle : 0, active ? flightState.Mask : 0);
+        if (controls == lastPublished && now - lastPublishedAt < 100) return;
+        lastPublished = controls; lastPublishedAt = now;
+        ++sequence;
+        string[] c = controls.Split('|');
+        // Record layout (the game script parses it by position): sequence|buttons|rx|ry|lx|ly|slot|time|tapSequence|tapDirection|pitch|yaw|roll|throttle|mask
+        string line = sequence + "|" + String.Join("|", c, 0, 6) + "|" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + "|" + String.Join("|", c, 6, 7) + "\n";
         Atomic(inputPath, line);
     }
     void Tick(object sender, EventArgs e) {
