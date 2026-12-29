@@ -35,6 +35,7 @@ Copy-Item -LiteralPath $sourceMod -Destination $targetMod -Recurse
 Copy-Item -LiteralPath (Join-Path $workspace 'bridge\WheelBridge.exe') -Destination (Join-Path $targetMod 'WheelBridge.exe')
 New-Item -ItemType Directory -Path (Join-Path $targetMod 'source') -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $workspace 'bridge\WheelBridge.cs') -Destination (Join-Path $targetMod 'source\WheelBridge.cs')
+Copy-Item -LiteralPath (Join-Path $workspace 'bridge\InputTransport.cs') -Destination (Join-Path $targetMod 'source\InputTransport.cs')
 Copy-Item -LiteralPath (Join-Path $workspace 'bridge\Build.ps1') -Destination (Join-Path $targetMod 'source\BuildBridge.ps1')
 Copy-Item -LiteralPath (Join-Path $workspace 'setup\GameInstall.cs') -Destination (Join-Path $targetMod 'source\GameInstall.cs')
 Copy-Item -LiteralPath (Join-Path $workspace 'setup\HotasInput.cs') -Destination (Join-Path $targetMod 'source\HotasInput.cs')

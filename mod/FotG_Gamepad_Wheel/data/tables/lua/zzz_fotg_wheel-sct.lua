@@ -19,7 +19,7 @@ FotGWheel = {
     shield_pending = nil,
     prior_buttons = 0,
     input_sequence = nil,
-    last_tap_sequence = nil,
+    ipc = nil,
     hold_elapsed = {},
     hold_fired = {},
     input_age = 10,
@@ -289,37 +289,188 @@ local function wheel_stick(input)
     return rx, ry
 end
 
+-- ---- Input transport (protocol FCI1; docs/IPC-PROTOCOL.md) ----
+-- The bridge program writes one checksummed line per change, and at least every 100 ms. A record is used only if it is
+-- complete and valid; anything else is dropped and counted, never read as a shorter record.
+-- IPC-PARSER-BEGIN
+local IPC_MAGIC, IPC_MAX_LENGTH, IPC_MAX_EVENTS = "FCI1", 640, 16
+
+local function ipc_checksum(text)
+    local a, b = 0, 0
+    for i = 1, #text do
+        a = (a + string.byte(text, i)) % 65535
+        b = (b + a) % 65535
+    end
+    return string.format("%04x%04x", b, a)
+end
+
+-- A plain integer of at most 15 digits inside [low, high], or nil.
+local function ipc_int(text, low, high)
+    local digits = string.match(text, "^%-?(%d+)$")
+    if not digits or #digits > 15 then return nil end
+    local value = tonumber(text)
+    if not value or value < low or value > high then return nil end
+    return value
+end
+
+local function ipc_split(line, parts)
+    local from, out = 1, {}
+    while true do
+        local at = string.find(line, "|", from, true)
+        if not at then out[#out + 1] = string.sub(line, from); break end
+        out[#out + 1] = string.sub(line, from, at - 1)
+        from = at + 1
+        if #out > parts then break end
+    end
+    return out
+end
+
+local function ipc_events(text)
+    local events = {}
+    if text == "" then return events end
+    local previous, count = 0, 0
+    local from = 1
+    while true do
+        local at = string.find(text, ",", from, true)
+        local piece = string.sub(text, from, at and at - 1 or #text)
+        count = count + 1
+        if count > IPC_MAX_EVENTS then return nil end
+        local id, kind, arg = string.match(piece, "^(%d+):([TS]):(%-?%d+)$")
+        if not id or #id > 9 or #arg > 3 or (string.sub(arg, 1, 1) == "-" and #arg > 3) then return nil end
+        id, arg = tonumber(id), tonumber(arg)
+        if not id or not arg or id <= previous then return nil end
+        if kind == "T" and arg ~= 1 and arg ~= 2 and arg ~= 4 and arg ~= 8 then return nil end
+        if kind == "S" and arg ~= 1 and arg ~= -1 then return nil end
+        events[#events + 1] = { id = id, kind = kind, arg = arg }
+        previous = id
+        if not at then break end
+        from = at + 1
+    end
+    return events
+end
+
+-- Returns the decoded frame, or nil and the first rule it broke:
+-- "length", "terminator", "magic", "version", "fields", "number", "range", "events" or "crc".
+local function ipc_parse(text)
+    if type(text) ~= "string" or #text == 0 or #text > IPC_MAX_LENGTH then return nil, "length" end
+    if string.sub(text, -1) ~= "\n" then return nil, "terminator" end
+    local line = string.sub(text, 1, -2)
+    if string.find(line, "[\r\n]") then return nil, "terminator" end
+    if string.sub(line, 1, 3) ~= "FCI" then return nil, "magic" end
+    if string.sub(line, 1, 5) ~= IPC_MAGIC .. "|" then return nil, "version" end
+    local f = ipc_split(line, 18)
+    if #f ~= 18 then return nil, "fields" end
+    if #f[2] ~= 8 or not string.match(f[2], "^[0-9a-f]+$") then return nil, "range" end
+    -- seq ctx ms buttons rx ry lx ly slot pitch yaw roll throttle mask
+    local low  = { 0, 0, 0, 0, -32768, -32768, -32768, -32768, -1, -1000, -1000, -1000, -1000, 0 }
+    local high = { 2147483647, 999999, 999999999999999, 65535, 32768, 32768, 32768, 32768, 3, 1000, 1000, 1000, 1000, 31 }
+    local v = {}
+    for i = 1, 14 do
+        local text_i = f[i + 2]
+        if not string.match(text_i, "^%-?%d+$") or #string.gsub(text_i, "^%-", "") > 15 then return nil, "number" end
+        v[i] = ipc_int(text_i, low[i], high[i])
+        if v[i] == nil then return nil, "range" end
+    end
+    local events = ipc_events(f[17])
+    if not events then return nil, "events" end
+    local crc = f[18]
+    if #crc ~= 8 or not string.match(crc, "^[0-9a-f]+$") or ipc_checksum(string.sub(line, 1, #line - 8)) ~= crc then return nil, "crc" end
+    return { session = f[2], seq = v[1], ctx = v[2], time = v[3], buttons = v[4], rx = v[5], ry = v[6], lx = v[7], ly = v[8],
+        slot = v[9], pitch = v[10], yaw = v[11], roll = v[12], throttle = v[13], mask = v[14], events = events }
+end
+-- IPC-PARSER-END
+W.ipc_parse, W.ipc_checksum = ipc_parse, ipc_checksum   -- exposed for the script tests
+
+local function ipc_new()
+    return { session = nil, context = 0, provisional = false, resync = false, last_event = 0, queued_to = 0, pending = {},
+        reads = 0, accepted = 0, malformed = 0, badcrc = 0, unsupported = 0, outoforder = 0, duplicates = 0,
+        dirty = false, ack_age = 0, ack_since_write = 1 }
+end
+
 local function read_bridge()
     local file = cf.openFile("fotg-wheel-input.txt", "r", "data/players")
     if not file or not file:isValid() then return nil end
     local ok, body = pcall(function() return file:read("*a") end)
     file:close()
     if not ok or type(body) ~= "string" then return nil end
-    local seq, buttons, rx, ry, lx, ly, slot, tap_seq, tap_direction = string.match(body,
-        "^(%d+)|(%d+)|([%-]?%d+)|([%-]?%d+)|([%-]?%d+)|([%-]?%d+)|(%d+)|%d+|(%d+)|(%d+)")
-    seq, buttons, rx, ry, lx, ly, slot, tap_seq, tap_direction = tonumber(seq), tonumber(buttons),
-        tonumber(rx), tonumber(ry), tonumber(lx), tonumber(ly), tonumber(slot),
-        tonumber(tap_seq), tonumber(tap_direction)
-    if not seq or not buttons or not rx or not ry or not lx or not ly or not slot
-        or not tap_seq or not tap_direction then return nil end
-    if buttons < 0 or buttons > 65535 or slot > 3 or slot < 0 then return nil end
-    if tap_direction ~= 0 and tap_direction ~= D_UP and tap_direction ~= D_DOWN
-        and tap_direction ~= D_LEFT and tap_direction ~= D_RIGHT then return nil end
-    if math.abs(rx) > 32768 or math.abs(ry) > 32768
-        or math.abs(lx) > 32768 or math.abs(ly) > 32768 then return nil end
-    local value = { sequence = seq, buttons = buttons, rx = rx, ry = ry, lx = lx, ly = ly,
-        tap_sequence = tap_seq, tap_direction = tap_direction, axis_mask = 0 }
-    -- Optional tail from a newer bridge: shaped flight axes in thousandths, then the mask of valid axes.
-    local ap, ay, ar, at, am = string.match(body,
-        "^%d+|%d+|[%-]?%d+|[%-]?%d+|[%-]?%d+|[%-]?%d+|%d+|%d+|%d+|%d+|([%-]?%d+)|([%-]?%d+)|([%-]?%d+)|([%-]?%d+)|(%d+)")
-    if am then
-        ap, ay, ar, at, am = tonumber(ap), tonumber(ay), tonumber(ar), tonumber(at), tonumber(am)
-        if am >= 0 and am <= 31 and math.abs(ap) <= 1000 and math.abs(ay) <= 1000
-            and math.abs(ar) <= 1000 and math.abs(at) <= 1000 then
-            value.axis_pitch, value.axis_yaw, value.axis_roll, value.axis_throttle, value.axis_mask = ap, ay, ar, at, am
+    return body
+end
+
+local function highest_event(events)
+    local top = 0
+    for _, event in ipairs(events) do if event.id > top then top = event.id end end
+    return top
+end
+
+-- Events not yet applied are dropped, and so are any that arrive from the moment the game stops reading until it resumes:
+-- a command is never replayed in another context (dialog, mission change, a new session).
+function W:ipc_invalidate()
+    local ipc = self.ipc
+    if not ipc then return end
+    ipc.pending = {}
+    ipc.last_event = ipc.queued_to
+    ipc.resync = true
+    ipc.dirty = true
+end
+
+-- Takes a valid frame. Returns true when it is fresh input for this frame.
+function W:ipc_accept(frame)
+    local ipc = self.ipc
+    ipc.accepted = ipc.accepted + 1
+    if frame.session ~= ipc.session then
+        -- A new bridge run. A file left behind by an earlier run looks the same, so nothing counts until a later frame
+        -- of this session shows progress, and whatever it had queued is ignored.
+        ipc.session, ipc.context, ipc.provisional = frame.session, frame.ctx, true
+        self.input_sequence = frame.seq
+        ipc.pending, ipc.queued_to = {}, highest_event(frame.events)
+        ipc.last_event, ipc.resync, ipc.dirty = ipc.queued_to, false, true
+        return false
+    end
+    if frame.seq < (self.input_sequence or -1) then ipc.outoforder = ipc.outoforder + 1; ipc.accepted = ipc.accepted - 1; return false end
+    if frame.seq == (self.input_sequence or -1) then ipc.accepted = ipc.accepted - 1; return false end
+    self.input_sequence = frame.seq
+    ipc.provisional = false
+    if frame.ctx ~= ipc.context or ipc.resync then
+        ipc.context, ipc.resync = frame.ctx, false
+        ipc.pending, ipc.queued_to = {}, math.max(ipc.queued_to, highest_event(frame.events))
+        ipc.last_event, ipc.dirty = ipc.queued_to, true
+    else
+        for _, event in ipairs(frame.events) do
+            if event.id > ipc.queued_to then
+                ipc.pending[#ipc.pending + 1] = event
+                ipc.queued_to = event.id
+            else
+                ipc.duplicates = ipc.duplicates + 1
+            end
         end
     end
-    return value
+    return true
+end
+
+-- The next event to apply, one per frame so two presses are two frames. Marks it applied for the acknowledgement.
+function W:ipc_next_event()
+    local ipc = self.ipc
+    if not ipc or #ipc.pending == 0 then return nil end
+    local event = table.remove(ipc.pending, 1)
+    ipc.last_event = event.id
+    ipc.dirty = true
+    return event
+end
+
+function W:ipc_write_ack(dt)
+    local ipc = self.ipc
+    if not ipc or not ipc.session then return end
+    ipc.ack_age = ipc.ack_age + dt
+    ipc.ack_since_write = ipc.ack_since_write + dt
+    if not ((ipc.dirty and ipc.ack_since_write >= 0.05) or ipc.ack_age >= 0.5) then return end
+    ipc.dirty, ipc.ack_age, ipc.ack_since_write = false, 0, 0
+    local body = "FCA1|" .. ipc.session .. "|" .. ipc.context .. "|" .. ipc.last_event .. "|" .. (self.input_sequence or 0) .. "|" .. ipc.reads
+        .. "|" .. ipc.accepted .. "|" .. ipc.malformed .. "|" .. ipc.badcrc .. "|" .. ipc.unsupported .. "|" .. ipc.outoforder .. "|" .. ipc.duplicates .. "|"
+    local file = cf.openFile("fotg-wheel-ack.txt", "w", "data/players")
+    if file and file:isValid() then
+        file:write(body .. ipc_checksum(body) .. "\n")
+        file:close()
+    end
 end
 
 function W:poll_input(dt)
@@ -327,22 +478,36 @@ function W:poll_input(dt)
     self.poll_dt = (self.poll_dt or 0) + dt
     if self.input and self.poll_dt < 0.016 then return end
     dt, self.poll_dt = self.poll_dt, 0
-    local ok, value = pcall(read_bridge)
-    if ok and value then
-        if value.sequence ~= self.input_sequence then
-            self.input_sequence = value.sequence
-            self.input_age = 0
-        else
-            self.input_age = self.input_age + dt
-        end
-        if self.input_age <= 0.35 then
-            self.input = value
-            return
-        end
-    else
-        self.input_age = self.input_age + dt
+    if not self.ipc then self.ipc = ipc_new() end
+    local ipc = self.ipc
+    ipc.reads = ipc.reads + 1
+    local body = read_bridge()
+    local fresh = false
+    if body then
+        local ok, frame, reason = pcall(ipc_parse, body)
+        if ok and frame then
+            local accepted_ok, result = pcall(self.ipc_accept, self, frame)
+            fresh = accepted_ok and result
+            if fresh then self.input_age, self.input = 0, self.ipc_frame_input(frame) end
+        elseif ok and reason == "crc" then ipc.badcrc = ipc.badcrc + 1
+        elseif ok and (reason == "version" or reason == "magic") then ipc.unsupported = ipc.unsupported + 1
+        else ipc.malformed = ipc.malformed + 1 end
     end
-    self.input = { buttons = 0, rx = 0, ry = 0, lx = 0, ly = 0, axis_mask = 0 }
+    if not fresh then
+        self.input_age = self.input_age + dt
+        if self.input_age > 0.35 or ipc.provisional or not self.input then
+            self.input = { buttons = 0, rx = 0, ry = 0, lx = 0, ly = 0, axis_mask = 0 }
+        end
+    end
+    self:ipc_write_ack(dt)
+end
+
+function W.ipc_frame_input(frame)
+    local value = { buttons = frame.buttons, rx = frame.rx, ry = frame.ry, lx = frame.lx, ly = frame.ly, axis_mask = frame.mask }
+    if frame.mask ~= 0 then
+        value.axis_pitch, value.axis_yaw, value.axis_roll, value.axis_throttle = frame.pitch, frame.yaw, frame.roll, frame.throttle
+    end
+    return value
 end
 
 function W:notice(message)
@@ -507,8 +672,7 @@ end
 function W:dialog_close()
     self.dialog_depth = math.max(0, self.dialog_depth - 1)
     self.input_age = 10
-    self.input_sequence = nil
-    self.last_tap_sequence = nil
+    self:ipc_invalidate()
     self.prior_buttons = 0
     self:publish_state()
 end
@@ -1486,13 +1650,11 @@ function W:frame()
     end
     local wheel_was_open = self.mode ~= nil
     local changed_category = false
-    local tap_direction = 0
-    if self.input.tap_sequence then
-        if self.last_tap_sequence ~= nil and self.last_tap_sequence ~= self.input.tap_sequence then
-            tap_direction = self.input.tap_direction or 0
-        end
-        self.last_tap_sequence = self.input.tap_sequence
-    end
+    -- Discrete actions arrive as events, one per frame, so none is lost between two reads.
+    local tap_direction, step = 0, 0
+    local event = self.input_age <= 0.35 and self:ipc_next_event() or nil
+    if event and event.kind == "T" then tap_direction = event.arg
+    elseif event and event.kind == "S" then step = event.arg end
     local category = tap_direction == D_DOWN and "commands"
         or tap_direction == D_UP and "systems"
         or tap_direction == D_LEFT and "targeting"
@@ -1519,8 +1681,7 @@ function W:frame()
                 self.selected = sector
             end
             -- Wrapped so a fault here can never take the wheel down with it.
-            if pressed(B_STEP_CW) then pcall(self.step_selection, self, 1)
-            elseif pressed(B_STEP_CCW) then pcall(self.step_selection, self, -1) end
+            if step ~= 0 then pcall(self.step_selection, self, step) end
             if pressed(B_B) and string.sub(self.mode or "", 1, 8) == "mission_" then
                 self.mode = "macros"
                 self.selected, self.stick_ready = nil, false
@@ -1977,8 +2138,7 @@ function W:mission_start()
     self.shield_pending = nil
     self.power_pending = nil
     self.prior_buttons = 0
-    self.input_sequence = nil
-    self.last_tap_sequence = nil
+    self:ipc_invalidate()
     self.hold_elapsed, self.hold_fired = {}, {}
     self.input_age = 10
     self.vr_gauge = nil

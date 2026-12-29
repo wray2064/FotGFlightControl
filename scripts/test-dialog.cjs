@@ -52,10 +52,11 @@ run(`
   hooks["On Dialog Init"]()
   hooks["On Dialog Close"]()
   assert(w.dialog_depth == 1 and telemetry[#telemetry]:match("^MENU|"))
-  w.input_sequence, w.last_tap_sequence = 20, 3
+  w.input_sequence, w.ipc = 20, { session = "0a0b0c0d", context = 0, last_event = 1, queued_to = 5, pending = { { id = 4, kind = "T", arg = 1 } }, resync = false, dirty = false }
   hooks["On Dialog Close"]()
   assert(w.dialog_depth == 0 and telemetry[#telemetry]:match("^FLIGHT|"))
-  assert(w.input_age == 10 and w.input_sequence == nil and w.last_tap_sequence == nil)
+  assert(w.input_age == 10 and #w.ipc.pending == 0 and w.ipc.resync and w.ipc.last_event == 5)   -- pending commands are dropped, never replayed
+  w.ipc = nil
   hooks["On Dialog Close"]()
   assert(w.dialog_depth == 0)
   -- A popup in a normal menu must stay in menu mode when dismissed.

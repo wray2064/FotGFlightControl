@@ -270,8 +270,11 @@ sealed class Bridge : ApplicationContext {
     Process game;
     long lastTick, lastStateRead;
     readonly int preferredSlot;
-    int slot = -1, sequence, previousButtons;
-    int lookKey, tapSequence, tapDirection;
+    int slot = -1, previousButtons;
+    int lookKey;
+    InputTransport transport;
+    long nextIpcReport;
+    internal static IpcWriteMode IpcMode = IpcWriteMode.Direct;
     long pendingWheelUntil;
     bool wheelReported;
     bool startHeld, startConsumed;
@@ -348,6 +351,7 @@ sealed class Bridge : ApplicationContext {
         if (diag == null) return;
         string dir = diag.Dir;
         try {
+            diag.Event("ipc", transport.Summary());
             diag.Event("stop", "");
             diag.Dispose(); diag = null;
             string players = Path.Combine(preferences, "data", "players");
@@ -389,6 +393,10 @@ sealed class Bridge : ApplicationContext {
         preferredSlot = ReadPreferredSlot(Path.Combine(preferences, "data", myMod ? "FotG_2_settings.ini" : "GamepadMods_settings.ini"));
         slot = preferredSlot;
         Directory.CreateDirectory(Path.GetDirectoryName(inputPath));
+        // A new session starts clean: nothing a previous run left behind may be read as current input.
+        string ackPath = Path.Combine(Path.GetDirectoryName(inputPath), "fotg-wheel-ack.txt");
+        foreach (string leftover in new[] { inputPath, inputPath + ".tmp", ackPath }) { try { File.Delete(leftover); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+        transport = new InputTransport(inputPath, ackPath, IpcMode);
         StartHotas(myMod);
         if (diagnose) StartDiagnostics(myMod, wheelRoot, diagSeconds);
         tray.Icon = SystemIcons.Application;
@@ -596,6 +604,7 @@ sealed class Bridge : ApplicationContext {
                 fields.Length > 0 && fields[0] == "MENU" ? "MENU" : "WAIT";
             string nextState = fields.Length > 1 ? fields[1] : "";
             if (next != mode || nextState != gameState) {
+                transport.Invalidate();
                 Release(); menuSelection=-1; menuDirection=0; nextMenuRepeat=0; menuKeyboardFocus=false; menuPointerMoved=false;
                 if (next == "FLIGHT" && mode != "FLIGHT") cameraStage=0;
             }
@@ -604,33 +613,17 @@ sealed class Bridge : ApplicationContext {
             if (nextState=="GS_STATE_INITIAL_PLAYER_SELECT") menuKeyboardFocus=true;
         } catch (IOException) { }
     }
-    static void Atomic(string path, string value) {
-        // FSO opens this file every frame. Replacing its directory entry needs
-        // exclusive access and can starve; a short direct write is accepted.
-        // Lua validates the complete record and ignores any partial read.
-        File.WriteAllText(path, value, new UTF8Encoding(false));
-    }
-    string lastPublished = "";
-    long lastPublishedAt = -1000;
+    // Hands the controls to the transport, which writes them when they change and as a heartbeat otherwise.
     void Publish(XPad pad, bool active, long now) {
-        // The game reads this file as input and as a sign the bridge is alive, and drops input older than 0.35 s.
-        // Write only when the controls changed, and otherwise as a heartbeat every 100 ms, instead of 40 times a second.
-        // A gesture's one-frame tap is part of the controls, so it is never skipped.
-        string controls = String.Format(System.Globalization.CultureInfo.InvariantCulture,
-            "{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}|{8}|{9}|{10}|{11}|{12}",
-            active ? pad.Buttons : 0, active ? pad.RightX : 0, active ? pad.RightY : 0,
-            active ? pad.LeftX : 0, active ? pad.LeftY : 0, active ? Math.Max(slot, 0) : -1, // HOTAS-only play has no XInput slot; Lua only needs a valid 0-3
-            tapSequence, tapDirection,
+        var snapshot = new IpcSnapshot {
+            Buttons = active ? pad.Buttons : 0, RightX = active ? pad.RightX : 0, RightY = active ? pad.RightY : 0,
+            LeftX = active ? pad.LeftX : 0, LeftY = active ? pad.LeftY : 0,
+            Slot = active ? Math.Max(slot, 0) : -1,   // HOTAS-only play has no XInput slot; the game only needs a valid 0-3
             // Shaped flight axes (thousandths) and the mask of valid ones; zero while the game is not in front.
-            active ? flightState.Pitch : 0, active ? flightState.Yaw : 0, active ? flightState.Roll : 0,
-            active ? flightState.Throttle : 0, active ? flightState.Mask : 0);
-        if (controls == lastPublished && now - lastPublishedAt < 100) return;
-        lastPublished = controls; lastPublishedAt = now;
-        ++sequence;
-        string[] c = controls.Split('|');
-        // Record layout (the game script parses it by position): sequence|buttons|rx|ry|lx|ly|slot|time|tapSequence|tapDirection|pitch|yaw|roll|throttle|mask
-        string line = sequence + "|" + String.Join("|", c, 0, 6) + "|" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + "|" + String.Join("|", c, 6, 7) + "\n";
-        Atomic(inputPath, line);
+            Pitch = active ? flightState.Pitch : 0, Yaw = active ? flightState.Yaw : 0, Roll = active ? flightState.Roll : 0,
+            Throttle = active ? flightState.Throttle : 0, Mask = active ? flightState.Mask : 0
+        };
+        transport.Publish(snapshot, now);
     }
     void Tick(object sender, EventArgs e) {
         try {
@@ -640,6 +633,7 @@ sealed class Bridge : ApplicationContext {
             double dt = Math.Max(.001, Math.Min(.05, (now-lastTick)/1000.0));
             lastTick = now;
             ReadState(now);
+            transport.ReadAck(now);
             uint pid; WinInput.GetWindowThreadProcessId(WinInput.GetForegroundWindow(), out pid);
             bool focused = game != null ? pid == (uint)game.Id : IsFotGProcess(pid);
             XState state = new XState(); bool connected = false;
@@ -670,7 +664,7 @@ sealed class Bridge : ApplicationContext {
                     waitingForDialogRelease = false;
                 else active = false;
             }
-            if (!active && wasFocused) { Release(); previousButtons=0; modal=false; pendingWheelUntil=0; }
+            if (!active && wasFocused) { Release(); previousButtons=0; modal=false; pendingWheelUntil=0; transport.Invalidate(); }
             wasFocused = active;
             // Consume requests even when unfocused/disconnected: never replay
             // a mission choice later in another application or game context.
@@ -705,12 +699,13 @@ sealed class Bridge : ApplicationContext {
             // The game can have the state file open at the same instant we replace
             // it. Keep the bridge alive and retry on the next timer tick.
             try { Publish(publishedPad, active, now); } catch (IOException) { }
-            if (diag != null) { try { diag.Tick(sequence, focused, active, mode, gameState, hotasUp, active ? flightState.Pitch : 0, active ? flightState.Yaw : 0, active ? flightState.Roll : 0,
+            if (diag != null && now >= nextIpcReport) { nextIpcReport = now + 5000; try { diag.Event("ipc", transport.Summary()); } catch (Exception) { } }
+            if (diag != null) { try { diag.Tick((int)transport.Sequence, focused, active, mode, gameState, hotasUp, active ? flightState.Pitch : 0, active ? flightState.Yaw : 0, active ? flightState.Roll : 0,
                 active ? flightState.Throttle : 0, active ? flightState.Mask : 0, publishedPad.Buttons, publishedPad.RightX, publishedPad.RightY, publishedPad.LeftX, publishedPad.LeftY); } catch (Exception) { } }
             string status = !connected ? (preferredSlot >= 0 ? "Wheel: XInput " + preferredSlot + " disconnected" : "Wheel: controller disconnected") : !focused ? "Wheel: waiting for FotG" : "Wheel: " + mode + " / " + (gamepadConnected ? "XInput " + slot : "") + (hotasUp ? (gamepadConnected ? " + HOTAS" : "HOTAS") : "");
             if (status != latestStatus) { tray.Text = status; latestStatus = status; }
         } catch (Exception ex) {
-            try { Release(); Publish(new XPad(), false, clock.ElapsedMilliseconds+100); } catch { }
+            try { Release(); transport.Invalidate(); Publish(new XPad(), false, clock.ElapsedMilliseconds+100); } catch { }
             timer.Stop();
             File.AppendAllText(Path.Combine(root, "GamepadMods", "FotG_Gamepad_Wheel", "bridge-error.log"), DateTime.Now + " " + ex + Environment.NewLine);
             MessageBox.Show(ex.Message, "FotG controller bridge");
@@ -732,7 +727,7 @@ sealed class Bridge : ApplicationContext {
         return direction == Up || direction == Down || direction == Left || direction == Right ? direction : 0;
     }
     void EmitWheelTap(int direction, long now) {
-        ++tapSequence; tapDirection = direction;
+        transport.Enqueue('T', direction, clock.ElapsedMilliseconds);
         if (!wheelReported) pendingWheelUntil = now + 450;
         modal = true;
         ReleaseLook();
@@ -826,7 +821,7 @@ sealed class Bridge : ApplicationContext {
         timer.Stop(); Release();
         FinishDiagnostics();
         if (hotas != null) { hotas.Dispose(); hotas = null; }
-        try { Publish(new XPad(), false, clock.ElapsedMilliseconds+100); } catch { }
+        if (transport != null) transport.Close();
         tray.Visible=false; tray.Dispose();
         base.ExitThreadCore();
     }
@@ -837,6 +832,9 @@ static class Program {
     [STAThread] static int Main(string[] args) {
         try {
             if (args.Length > 0 && args[0] == "--self-test") return SelfTest();
+            // Development: the transport self-test (detail to a file) and the shared test frames for the script tests.
+            if (args.Length > 1 && args[0] == "--ipc-selftest") { string detail; bool ok = IpcSelfTest.Run(out detail); File.WriteAllText(args[1], ok ? "ok" : detail); return ok ? 0 : 1; }
+            if (args.Length > 1 && args[0] == "--ipc-fixtures") { File.WriteAllText(args[1], IpcFixtures.ToJson(), new UTF8Encoding(false)); return 0; }
             // Diagnostics: which engine the launcher will start (the same rule Setup uses).
             // Prints "<exe>|sdl3|<label>" or "<exe>|sdl2|<label>"; exit code 2 when none is found.
             if (args.Length > 0 && args[0] == "--engine") {
@@ -862,6 +860,7 @@ static class Program {
                 else if (args[i] == "--diagnose") diagnose=true;
                 else if (args[i] == "--diagnose-seconds" && i+1<args.Length) int.TryParse(args[++i], out diagSeconds);
                 else if (args[i] == "--extra-mod" && i+1<args.Length) extraMod=args[++i];
+                else if (args[i] == "--ipc-write" && i+1<args.Length) Enum.TryParse(args[++i], true, out Bridge.IpcMode);
             }
             if (String.IsNullOrWhiteSpace(root)) throw new ArgumentException("Use --game <Fate of the Galaxy game folder>.");
             // Windows command-line parsing can leave a literal quote when a
@@ -975,6 +974,8 @@ static class Program {
             mission.Read("FLIGHT|missionkey=9|missionseq=bad") != 0) return 15;
         if (!SelfTestHyperspace()) return 14;
         if (!HotasPad.SelfTest()) return 16;
+        string ipcDetail;
+        if (!IpcSelfTest.Run(out ipcDetail)) return 17;
         if (!DiagReport.SelfTest()) return 40;
         if (Marshal.SizeOf(typeof(WinInput.INPUT)) != 40) return 1;
         if (Marshal.SizeOf(typeof(XPad)) != 12 || Marshal.SizeOf(typeof(XState)) != 16) return 2;

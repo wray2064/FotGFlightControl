@@ -1,6 +1,8 @@
 // Run: node scripts/test-precision-axes.cjs <path-to-fengari-package>
 // Checks the bridge's shaped flight axes reaching the ship through Lua steering, and the encoder wheel step.
 const {run} = require('./test-dialog.cjs');
+const { encode } = require('./ipc-frame.cjs');
+const lit = f => JSON.stringify(encode(f));
 run(`
   local w = FotGWheel
   local ci = { Pitch = 0, Heading = 0, Bank = 0, ForwardCruise = 40 }
@@ -18,18 +20,20 @@ run(`
   end
   local function near(a, b) return math.abs(a - b) < 1e-9 end
 
-  -- The bridge line: the old fields, then the shaped axes and their mask.
+  -- The bridge frame: held state, then the shaped axes and their mask. The first frame of a session is only provisional,
+  -- so a second frame with a higher sequence follows each time.
   local body
   cf.openFile = function() return { isValid = function() return true end, read = function() return body end, write = function() end, close = function() end } end
-  body = "5|0|0|0|0|0|0|123|0|0|500|-250|100|1000|15\\n"
-  reset(); w:poll_input(0.016)
+  local function poll_frames(a, b) body = a; w:poll_input(0.016); body = b; w.poll_dt = 1; w:poll_input(0.016) end
+  reset(); w.ipc = nil
+  poll_frames(${lit({seq: 5, pitch: 500, yaw: -250, roll: 100, throttle: 1000, mask: 15, session: '11111111'})}, ${lit({seq: 6, pitch: 500, yaw: -250, roll: 100, throttle: 1000, mask: 15, session: '11111111'})})
   assert(w.input.axis_mask == 15 and w.input.axis_pitch == 500 and w.input.axis_yaw == -250
     and w.input.axis_roll == 100 and w.input.axis_throttle == 1000)
-  body = "6|0|0|0|0|0|0|123|0|0\\n"            -- an older bridge: no axes
-  reset(); w:poll_input(0.016)
+  reset(); w.ipc = nil
+  poll_frames(${lit({seq: 5, session: '22222222'})}, ${lit({seq: 6, session: '22222222'})})   -- a bridge with no axes
   assert(w.input.axis_mask == 0 and w.input.axis_pitch == nil)
-  body = "7|0|0|0|0|0|0|123|0|0|1500|0|0|0|1\\n" -- out of range: ignored
-  reset(); w:poll_input(0.016)
+  reset(); w.ipc = nil
+  poll_frames(${lit({seq: 5, session: '33333333'})}, ${lit({seq: 6, pitch: 1500, mask: 1, session: '33333333'})})   -- out of range: dropped whole
   assert(w.input.axis_mask == 0 and w.input.axis_pitch == nil)
 
   -- Steering: signs and the bank factor follow the game's own joystick handling.
