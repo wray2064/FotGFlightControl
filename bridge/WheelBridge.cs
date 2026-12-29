@@ -274,7 +274,7 @@ sealed class Bridge : ApplicationContext {
     int lookKey;
     InputTransport transport;
     long nextIpcReport;
-    internal static IpcWriteMode IpcMode = IpcWriteMode.Direct;
+    internal static IpcWriteMode IpcMode = IpcWriteMode.InPlace;   // measured best in the real engine: docs/IPC-MEASUREMENTS.md
     long pendingWheelUntil;
     bool wheelReported;
     bool startHeld, startConsumed;
@@ -834,6 +834,8 @@ static class Program {
             if (args.Length > 0 && args[0] == "--self-test") return SelfTest();
             // Development: the transport self-test (detail to a file) and the shared test frames for the script tests.
             if (args.Length > 1 && args[0] == "--ipc-selftest") { string detail; bool ok = IpcSelfTest.Run(out detail); File.WriteAllText(args[1], ok ? "ok" : detail); return ok ? 0 : 1; }
+            // Development: write frames at a fixed rate with the chosen write method, for measuring in the real engine.
+            if (args.Length > 4 && args[0] == "--ipc-bench") return IpcBench.Run(args[1], args[2], int.Parse(args[3]), int.Parse(args[4]));
             if (args.Length > 1 && args[0] == "--ipc-fixtures") { File.WriteAllText(args[1], IpcFixtures.ToJson(), new UTF8Encoding(false)); return 0; }
             // Diagnostics: which engine the launcher will start (the same rule Setup uses).
             // Prints "<exe>|sdl3|<label>" or "<exe>|sdl2|<label>"; exit code 2 when none is found.
@@ -1046,5 +1048,32 @@ static class Program {
         g.Update(lb,4000);
         if (g.Update(both,4121).Jump || g.Update(both,4600).Jump) return false;
         return true;
+    }
+}
+
+// Development only: a steady writer for measuring the write methods against the real game's reader.
+static class IpcBench {
+    public static int Run(string folder, string modeName, int hz, int seconds) {
+        IpcWriteMode mode;
+        if (!Enum.TryParse(modeName, true, out mode)) return 2;
+        InputTransport t = new InputTransport(Path.Combine(folder, "fotg-wheel-input.txt"), Path.Combine(folder, "fotg-wheel-ack.txt"), mode);
+        System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+        long periodTicks = System.Diagnostics.Stopwatch.Frequency / hz, next = 0;
+        IpcSnapshot s = new IpcSnapshot();
+        int i = 0, eventEvery = Math.Max(1, hz / 4);
+        while (clock.ElapsedMilliseconds < seconds * 1000L) {
+            long now = clock.ElapsedMilliseconds;
+            s.RightX = (i * 7) % 20000 - 10000;     // every frame differs, so every frame is written
+            s.Buttons = (i & 1) == 0 ? 4096 : 0;
+            if (i % eventEvery == 0) t.Enqueue('T', 1 << (i / eventEvery % 4), now);
+            t.Publish(s, now);
+            t.ReadAck(now);
+            i++;
+            next += periodTicks;
+            while (clock.ElapsedTicks < next) { if (next - clock.ElapsedTicks > System.Diagnostics.Stopwatch.Frequency / 500) System.Threading.Thread.Sleep(1); }
+        }
+        File.WriteAllText(Path.Combine(folder, "bench-writer.txt"), mode + " " + hz + "Hz " + seconds + "s frames=" + i + " " + t.Summary());
+        t.Close();
+        return 0;
     }
 }

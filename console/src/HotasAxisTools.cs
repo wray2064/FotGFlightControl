@@ -384,7 +384,7 @@ partial class ControllerSetup {
    if(loading||Binding==null)return;
    var shape=Shape(true);
    shape.Deadzone=deadzone.Value/100.0;
-   shape.Saturation=saturation.Value/100.0;
+   shape.Saturation=IsLever?1.0:saturation.Value/100.0;   // a lever has no saturation: the control is disabled for it
    shape.Curve=curve.Value/100.0;
    Binding.Invert=invert.Checked;
    host.SaveHotasWorkingProfile();

@@ -1,0 +1,23 @@
+﻿Direct 40Hz
+  writer: Direct 40Hz 20s frames=800 session f9665a3e, mode Direct: frames 800 written / 800 attempted / 0 skipped, 0 retries, 0 failed; events 80 issued, 0 acknowledged, 74 expired, 0 overflowed, 0 invalidated; ack round trip median n/a ms, p95 n/a ms (0 samples); game: reads 0, accepted 0, malformed 0, bad checksum 0, unsupported 0, out of order 0, duplicate events 0
+  engine: ready=1|t=24.19|reads=1415|nofile=225|ok=1187|bad=3|torn=3|crc=0|other=0|first=1|last=800|seen=761|back=0
+
+Direct 100Hz
+  writer: Direct 100Hz 20s frames=2000 session 31eadec7, mode Direct: frames 2000 written / 2000 attempted / 0 skipped, 0 retries, 0 failed; events 80 issued, 0 acknowledged, 74 expired, 0 overflowed, 0 invalidated; ack round trip median n/a ms, p95 n/a ms (0 samples); game: reads 0, accepted 0, malformed 0, bad checksum 0, unsupported 0, out of order 0, duplicate events 0
+  engine: ready=1|t=24.28|reads=1392|nofile=212|ok=1115|bad=65|torn=65|crc=0|other=0|first=3|last=2000|seen=1046|back=0
+
+InPlace 40Hz
+  writer: InPlace 40Hz 20s frames=800 session 4b694988, mode InPlace: frames 800 written / 800 attempted / 0 skipped, 0 retries, 0 failed; events 80 issued, 0 acknowledged, 74 expired, 0 overflowed, 0 invalidated; ack round trip median n/a ms, p95 n/a ms (0 samples); game: reads 0, accepted 0, malformed 0, bad checksum 0, unsupported 0, out of order 0, duplicate events 0
+  engine: ready=1|t=24.19|reads=1404|nofile=213|ok=1191|bad=0|torn=0|crc=0|other=0|first=1|last=800|seen=785|back=0
+
+InPlace 100Hz
+  writer: InPlace 100Hz 20s frames=2000 session 400f9d6e, mode InPlace: frames 2000 written / 2000 attempted / 0 skipped, 0 retries, 0 failed; events 80 issued, 0 acknowledged, 74 expired, 0 overflowed, 0 invalidated; ack round trip median n/a ms, p95 n/a ms (0 samples); game: reads 0, accepted 0, malformed 0, bad checksum 0, unsupported 0, out of order 0, duplicate events 0
+  engine: ready=1|t=24.21|reads=1330|nofile=209|ok=1112|bad=9|torn=9|crc=0|other=0|first=3|last=2000|seen=888|back=0
+
+Replace 40Hz
+  writer: Replace 40Hz 20s frames=800 session 10dcd86a, mode Replace: frames 800 written / 800 attempted / 0 skipped, 0 retries, 0 failed; events 80 issued, 0 acknowledged, 74 expired, 0 overflowed, 0 invalidated; ack round trip median n/a ms, p95 n/a ms (0 samples); game: reads 0, accepted 0, malformed 0, bad checksum 0, unsupported 0, out of order 0, duplicate events 0
+  engine: ready=1|t=25.08|reads=1458|nofile=827|ok=631|bad=0|torn=0|crc=0|other=0|first=1|last=800|seen=564|back=0
+
+Replace 100Hz
+  writer: Replace 100Hz 20s frames=1928 session 67e5b310, mode Replace: frames 1928 written / 1928 attempted / 0 skipped, 2 retries, 0 failed; events 78 issued, 0 acknowledged, 72 expired, 0 overflowed, 0 invalidated; ack round trip median n/a ms, p95 n/a ms (0 samples); game: reads 0, accepted 0, malformed 0, bad checksum 0, unsupported 0, out of order 0, duplicate events 0
+  engine: ready=1|t=25.27|reads=1445|nofile=1337|ok=108|bad=0|torn=0|crc=0|other=0|first=4|last=1870|seen=108|back=0

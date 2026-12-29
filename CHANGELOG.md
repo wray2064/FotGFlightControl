@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.4.0
+
+A reliability release for the link between the controller bridge and the game. Not flown yet at the time of writing: the checks below are the test suites and the game's menu, not a mission.
+
+- **The game checks every input record.** The bridge now writes one line per change with a checksum, and the game accepts it only if it is complete and valid. Before, a record that was caught half-written could be read as a shorter, valid one and briefly set the wrong controls.
+- **No input from an old file.** A file left behind by an earlier run is ignored until the new run shows it is alive, so the first third of a second of a session can no longer apply stale controls.
+- **D-pad taps and encoder steps are queued instead of overwritten.** Each one is numbered, kept until the game confirms it (or 1.5 seconds pass), and dropped (not replayed) if a dialog, mission change or focus change happens in between. Rapid presses below 40 frames a second no longer merge.
+- **The game answers back.** It writes a small acknowledgement the bridge uses to retire commands and to count what was received; the diagnostic report now includes those counts and the bridge-to-game round-trip time.
+- **Write method measured, not assumed.** Writing the input file in place had the fewest torn reads in the real game; swapping a file in made it unreadable most of the time. See `docs/IPC-MEASUREMENTS.md`. No method is atomic, which is why the checksum matters.
+- **The input file is removed when the bridge closes** instead of leaving a neutral record behind.
+- **HOTAS: two identical devices can no longer be mixed up after a reconnect.** Two mappings of the same model with no serial number could both claim the same stick. A device that is already in use is now skipped.
+- **HOTAS: levers ignore saturation, as the console already showed.** The console writes 100 % for a lever, so an old or edited value cannot change it.
+- **For testers:** `scripts/Run-LuaTests.ps1` runs the script tests and `scripts/IpcBench.ps1` repeats the write-method measurement. The wire format is in `docs/IPC-PROTOCOL.md`.
+
+Not tested: HOTAS hardware, VR, a flown mission with the new transport.
+
 ## 1.3.4
 
 - **Fate of the Galaxy 2.0.6.** Setup and Hangar Bay now support 2.0.6 (2.0.2 to 2.0.6). The game's default controls did not change, so your presets and bindings carry over.

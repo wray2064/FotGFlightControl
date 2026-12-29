@@ -376,7 +376,6 @@ static class IpcSelfTest {
         try {
             IpcFixtures.ToJson();   // builds every fixture and checks each against the C# parser
             string input = Path.Combine(temp, "in.txt"), ack = Path.Combine(temp, "ack.txt");
-            long fakeNow = 1000;
 
             // Round trip, and every write method leaves exactly the frame it was given.
             foreach (IpcWriteMode mode in new[] { IpcWriteMode.Direct, IpcWriteMode.InPlace, IpcWriteMode.Replace }) {

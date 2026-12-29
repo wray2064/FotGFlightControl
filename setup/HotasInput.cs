@@ -104,6 +104,7 @@ static class HotasAxisMath {
     }
 
     // A lever or trigger: 0 at the low raw end to 1 at the high raw end (Invert swaps them). The dead zone sits at both ends.
+    // Saturation does not apply here: a lever already reaches full at its end stop, and the console disables the slider for it.
     public static double Unipolar(int raw, HotasAxisSettings s) {
         int min, center, max;
         Range(s, out min, out center, out max);
@@ -409,6 +410,11 @@ static class HotasPad {
         if (justOut <= 0 || justOut > 0.01) return false;                                                                // starts from zero, no jump
         var sat = new HotasAxisSettings { Deadzone = 0, Saturation = 0.5, Curve = 0 };
         if (HotasAxisMath.Bipolar(16384, sat) < 0.999 || HotasAxisMath.Bipolar(-20000, sat) > -0.999) return false;       // half travel already counts as full
+        // A lever ignores saturation (the console disables the slider for it), so an old or edited value cannot change it.
+        var leverSat = new HotasAxisSettings { Deadzone = 0, Saturation = 0.5, Curve = 0 };
+        var leverFull = new HotasAxisSettings { Deadzone = 0, Saturation = 1, Curve = 0 };
+        foreach (int raw in new int[] { -32768, -16000, 0, 9000, 32767 })
+            if (HotasAxisMath.Unipolar(raw, leverSat) != HotasAxisMath.Unipolar(raw, leverFull) || HotasAxisMath.Throttle(raw, leverSat) != HotasAxisMath.Throttle(raw, leverFull)) return false;
         var soft = new HotasAxisSettings { Deadzone = 0, Saturation = 1, Curve = 1 };
         var sharp = new HotasAxisSettings { Deadzone = 0, Saturation = 1, Curve = -1 };
         if (!(HotasAxisMath.Bipolar(16384, soft) < 0.3 && HotasAxisMath.Bipolar(16384, sharp) > 0.65)) return false;     // positive curve is gentler at the centre
@@ -588,6 +594,10 @@ sealed class HotasJoysticks : IHotasReader, IDisposable {
             // Devices that are still open keep their identity; the others look for an unclaimed match.
             for (int i = 0; i < handles.Length; i++)
                 if (handles[i] != IntPtr.Zero && !IsConnected(handles[i])) { Close(handles[i]); handles[i] = IntPtr.Zero; }
+            // A device that is still open is already someone's. Two mappings with the same model (and no serial to tell
+            // them apart) must never end up on one physical device.
+            for (int i = 0; i < handles.Length; i++)
+                if (handles[i] != IntPtr.Zero) taken.Add(deviceIds[i]);
             var live = new List<uint>();
             for (int i = 0; i < count; i++) live.Add((uint)Marshal.ReadInt32(ids, i * 4));
             for (int i = 0; i < handles.Length; i++) {

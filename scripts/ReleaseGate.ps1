@@ -1,7 +1,7 @@
 param(
     [string[]]$Only,
     # Where the built package is, and the real game folders whose files the throwaway libraries link to.
-    [string]$Package = (Join-Path $PSScriptRoot '..\dist\FotG-Flight-Control-1.3.4'),
+    [string]$Package = (Join-Path $PSScriptRoot '..\dist\FotG-Flight-Control-1.4.0'),
     [string]$Game2 = 'C:\Games\Fate of the Galaxy 2\kn_portable',
     [string]$Classic = 'C:\Games\Fate of the Galaxy Classic\kn_portable',
     [string]$Work = (Join-Path ([IO.Path]::GetTempPath()) 'fc-release-gate')
